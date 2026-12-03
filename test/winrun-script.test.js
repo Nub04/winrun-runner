@@ -246,6 +246,20 @@ test('path translation', { skip: !hasWslpath && 'wslpath not available' }, async
     }
   });
 
+  // Regression: `cd -- "$CWD"` followed CDPATH and treated "-" as
+  // $OLDPWD, so -C went to another folder and printed its name on stdout.
+  await t.test('-C DIR is the folder named, whatever CDPATH and OLDPWD say', () => {
+    const elsewhere = path.join(tmp, 'cdpath');
+    fs.mkdirSync(path.join(elsewhere, 'sub'), { recursive: true });
+    fs.mkdirSync(path.join(work, '-'), { recursive: true });
+    const env = { CDPATH: elsewhere, OLDPWD: elsewhere };
+    for (const [dir, want] of [['sub', path.join(work, 'sub')], ['-', path.join(work, '-')]]) {
+      const r = winrun(['--dry-run', '-C', dir, 'wolframscript'], { env });
+      assert.strictEqual(r.status, 0, r.stderr);
+      assert.ok(r.stdout.startsWith(`cwd: ${wp(want)}\n`), r.stdout);
+    }
+  });
+
   await t.test('-C to a missing directory fails cleanly', () => {
     const r = winrun(['--dry-run', '-C', 'nope', 'matlab']);
     assert.strictEqual(r.status, 1);
