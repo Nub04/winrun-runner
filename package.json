@@ -1,0 +1,67 @@
+{
+  "name": "winrun-runner",
+  "displayName": "winrun: run MATLAB / Wolfram files from WSL",
+  "description": "Runs the active .m or .wl file in the Windows MATLAB or Wolfram install from a WSL-remote window, translating paths. Does not replace the MathWorks language server; see README.",
+  "version": "0.1.0",
+  "publisher": "local",
+  "license": "SEE LICENSE IN README.md",
+  "engines": { "vscode": "^1.75.0" },
+  "categories": ["Other"],
+  "extensionKind": ["workspace"],
+  "activationEvents": [
+    "onLanguage:matlab",
+    "onLanguage:wolfram",
+    "workspaceContains:**/tools/winrun"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "winrun.runActiveFile",
+        "title": "winrun: Run Active File in Windows MATLAB / Wolfram",
+        "category": "winrun"
+      },
+      {
+        "command": "winrun.runActiveFileIn",
+        "title": "winrun: Run Active File In... (pick tool)",
+        "category": "winrun"
+      },
+      {
+        "command": "winrun.diagnostics",
+        "title": "winrun: Show Diagnostics (what resolves on this machine)",
+        "category": "winrun"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "winrun.runActiveFile",
+        "key": "ctrl+alt+r",
+        "when": "editorTextFocus && resourceExtname =~ /\\.(m|wl)$/"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "winrun.runActiveFile",
+          "when": "resourceExtname =~ /\\.(m|wl)$/",
+          "group": "navigation@10"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "winrun",
+      "properties": {
+        "winrun.path": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Path to the `winrun` script. Empty means search the workspace folders for `tools/winrun`."
+        },
+        "winrun.matlabPrelude": {
+          "type": "string",
+          "default": "rehash;",
+          "markdownDescription": "Statements run before the file. Defaults to `rehash;` because Windows cannot register change notifications on a `\\\\wsl.localhost` path, so MATLAB may otherwise serve a cached copy of a file you just edited."
+        }
+      }
+    }
+  }
+}
