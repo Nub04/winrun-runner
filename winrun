@@ -153,17 +153,27 @@ else
 fi
 
 # -------------------------------------------------------- path translation
-# Translate an argument only when it really denotes a path. Two cases
+# Translate an argument only when it really denotes a path. These cases
 # are accepted, and nothing else:
 #
 #   * the argument exists on disk;
-#   * the argument names a file that does not exist yet, but whose
-#     PARENT directory does -- an output path. The parent / does not
-#     count, so Windows switches such as /c or /S pass through.
+#   * a relative argument names a file that does not exist yet, but
+#     whose PARENT directory does -- an output path;
+#   * an absolute argument (one leading /) that does not exist and looks
+#     like a path: its name holds a ".", it ends with "/", or it has
+#     more than one segment. /newfile.txt, /newdir/ and /a/b are
+#     translated, even when the parent folder is missing.
+#
+# An absolute argument that is a single bare name, with no "." and no
+# trailing "/", is taken for a Windows switch and left alone: /c, /S,
+# /?, /batch, /nosplash, /r. So is anything starting with //, which is
+# a UNC path already. A real file or folder of that name still counts,
+# by the first rule.
 #
 # Everything else is passed through byte for byte. A blanket "contains a
 # slash" rule would mangle `-batch`, a regexp, or a MATLAB expression
-# like run('a/b.m'), so the test is existence, not shape.
+# like run('a/b.m'), so a relative argument is judged by what exists,
+# and only an argument that starts with / is judged by its shape.
 #
 # With -C DIR, a relative argument is still read from the caller's
 # folder, as it always was: -C only sets the working directory the
@@ -191,11 +201,15 @@ _translate_at() {
         return 0
     fi
     case "$2" in                               # shape of the argument, not of $p
+      //*) return 1 ;;                         # UNC: already a Windows path
+      /*/*|/*.*)                               # absolute and path-shaped
+        local d; d=$(dirname -- "$p")
+        local wd; wd=$(wslpath -w "$d" 2>/dev/null) || return 1
+        REPLY="${wd%\\}\\$(basename -- "$2")"
+        return 0 ;;
+      /*) return 1 ;;                          # a Windows switch: /c, /S, /?
       */*)
         local d; d=$(dirname -- "$p")
-        # A new file directly under / is not a believable output path,
-        # but /c, /S and /? are common Windows switches: leave them.
-        case "$d" in /|//) return 1 ;; esac
         if [ -d "$d" ]; then
             local wd; wd=$(wslpath -w "$d" 2>/dev/null) || return 1
             REPLY="${wd%\\}\\$(basename -- "$2")"

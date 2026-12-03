@@ -238,8 +238,8 @@ test('path translation', { skip: !hasWslpath && 'wslpath not available' }, async
 
   // Regression: a Windows-style switch such as /c or /S was taken for an
   // output path, because its parent "/" exists, and became
-  // \\wsl.localhost\<distro>\c. A new file directly under / is not a
-  // plausible output path; one in a real folder still is.
+  // \\wsl.localhost\<distro>\c. A single bare name under / is taken
+  // for a switch; an output path in a real folder is still translated.
   await t.test('Windows-style /switches are not taken for output paths', () => {
     const sw = ['/wr-no-such-c', '/WR-NO-SUCH-S', '/wr-no-such=C:\\x', '/?'];
     const r = winrun(['--dry-run', 'wolframscript', ...sw, '/tmp/wr-no-such.txt']);
@@ -247,6 +247,24 @@ test('path translation', { skip: !hasWslpath && 'wslpath not available' }, async
     assert.ok(r.stdout.includes(`args: ${sw.map((s) => `[${s}]`).join(' ')} `), r.stdout);
     assert.ok(r.stdout.includes(`[${wp('/tmp')}\\wr-no-such.txt]`), r.stdout);
   });
+
+  // Regression: the switch exception above also caught new paths at the
+  // root, so /newfile.txt and /newdir/ went to Windows verbatim and were
+  // read against the current drive. Only a single bare name with no "."
+  // and no trailing "/" is a switch; anything else is a path, even when
+  // its parent folder does not exist (/a/b). Names that exist on this
+  // machine would be translated anyway, so they are left out.
+  const switches = ['/c', '/S', '/?', '/batch', '/nosplash', '/r', '/wr-no-such=C:\\x'];
+  const rootPaths = ['/newfile.txt', '/newdir/', '/a/b'];
+  await t.test('/switches pass through, root paths are translated',
+    { skip: [...switches, ...rootPaths].some((a) => fs.existsSync(a)) && 'a test name exists here' },
+    () => {
+      const r = winrun(['--dry-run', 'wolframscript', ...switches, ...rootPaths]);
+      assert.strictEqual(r.status, 0, r.stderr);
+      const root = wp('/').replace(/\\$/, '');
+      const want = [...switches, `${root}\\newfile.txt`, `${root}\\newdir`, `${root}\\a\\b`];
+      assert.ok(r.stdout.endsWith(`args: ${want.map((a) => `[${a}]`).join(' ')}\n`), r.stdout);
+    });
 
   // The parent-"/" exception must not reach a drive root, whose parent
   // is /mnt/c rather than /. Dry run only; nothing is created there.
