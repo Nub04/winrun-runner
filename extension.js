@@ -181,8 +181,14 @@ function activate(context) {
     if (ed.document.isDirty) {
       // Running a stale file is the single most confusing failure here,
       // because MATLAB will happily execute the old copy and report a
-      // result that does not match what is on screen.
-      await ed.document.save();
+      // result that does not match what is on screen. save() resolves
+      // false when the save fails or is cancelled; do not run then.
+      if (!(await ed.document.save())) {
+        vscode.window.showErrorMessage(
+          `winrun: ${path.basename(ed.document.uri.fsPath)} was not saved, ` +
+          'so it was not run.');
+        return;
+      }
     }
     const filePath = ed.document.uri.fsPath;
     const tool = toolOverride || pickTool(filePath);

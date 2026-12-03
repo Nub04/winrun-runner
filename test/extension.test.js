@@ -173,6 +173,45 @@ test('changing winrun.path refreshes the status bar', (t) => {
   assert.strictEqual(state.status.text, '$(warning) winrun: not found');
 });
 
+// Regression: the result of save() was ignored, so when the save failed
+// or was cancelled the old copy on disk was run anyway.
+test('a dirty file that fails to save is not run', async (t) => {
+  const { m } = project('unsaved');
+  const { state } = setup(t, { file: m });
+  let saves = 0;
+  Object.assign(state.activeTextEditor.document, {
+    isDirty: true, save: () => { saves++; return Promise.resolve(false); },
+  });
+  await state.commands['winrun.runActiveFile']();
+  await new Promise((r) => setTimeout(r, 300));
+  assert.strictEqual(saves, 1);
+  assert.ok(!text(state).includes('$ cd '), 'a run was started: ' + text(state));
+  assert.strictEqual(state.errors.length, 1, JSON.stringify(state.errors));
+  assert.match(state.errors[0], /not saved/);
+});
+
+test('a dirty file that saves is run', async (t) => {
+  const { m } = project('saved');
+  const { state } = setup(t, { file: m });
+  Object.assign(state.activeTextEditor.document, {
+    isDirty: true, save: () => Promise.resolve(true),
+  });
+  await state.commands['winrun.runActiveFile']();
+  await waitFor(() => finished(state));
+  assert.deepStrictEqual(state.errors, []);
+});
+
+test('an untitled buffer is not run', async (t) => {
+  const { state } = setup(t);
+  state.activeTextEditor = {
+    document: { uri: { scheme: 'untitled', fsPath: 'Untitled-1' }, isDirty: true,
+      save: () => Promise.resolve(false) },
+  };
+  await state.commands['winrun.runActiveFile']();
+  assert.ok(!text(state).includes('$ cd '), text(state));
+  assert.strictEqual(state.errors.length, 1, JSON.stringify(state.errors));
+});
+
 test('activation does no work for files it cannot run', (t) => {
   const p = path.join(tmp, 'x.py');
   const { state } = setup(t, { file: p });
