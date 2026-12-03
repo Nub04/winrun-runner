@@ -60,7 +60,9 @@ also translated when it looks like a path: its name has a `.` in it, it ends
 with `/`, or it has more than one part, as in `/newfile.txt`, `/newdir/` or
 `/a/b`. A single word after a `/`, such as `/c`, `/S`, `/?` or `/batch`, is
 taken for a Windows switch and passed through unchanged, unless a file or
-folder by that name exists. Flags starting with `-`, paths starting with `//`
+folder by that name exists. So is an argument whose first part, up to the
+next `/`, has a `:` or `=` in it, even when its value has a `.` or a `/`, as in
+`/out:hello.exe`, `/p:Version=1.2.3` or `/p:OutDir=bin/x`. Flags starting with `-`, paths starting with `//`
 and everything after `--` are also passed through unchanged. `-C DIR` only sets the folder the program starts in; relative arguments are
 still read from the folder you call `winrun` from. Set
 `WINRUN_PROGRAM_FILES` to look for the aliases somewhere other than

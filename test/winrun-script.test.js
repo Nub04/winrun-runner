@@ -250,9 +250,10 @@ test('path translation', { skip: !hasWslpath && 'wslpath not available' }, async
 
   // Regression: the switch exception above also caught new paths at the
   // root, so /newfile.txt and /newdir/ went to Windows verbatim and were
-  // read against the current drive. Only a single bare name with no "."
-  // and no trailing "/" is a switch; anything else is a path, even when
-  // its parent folder does not exist (/a/b). Names that exist on this
+  // read against the current drive. A single bare name with no "." and
+  // no trailing "/" is a switch, and so is a /name:value or /name=value
+  // (next test); anything else is a path, even when its parent folder
+  // does not exist (/a/b). Names that exist on this
   // machine would be translated anyway, so they are left out.
   const switches = ['/c', '/S', '/?', '/batch', '/nosplash', '/r', '/wr-no-such=C:\\x'];
   const rootPaths = ['/newfile.txt', '/newdir/', '/a/b'];
@@ -264,6 +265,32 @@ test('path translation', { skip: !hasWslpath && 'wslpath not available' }, async
       const root = wp('/').replace(/\\$/, '');
       const want = [...switches, `${root}\\newfile.txt`, `${root}\\newdir`, `${root}\\a\\b`];
       assert.ok(r.stdout.endsWith(`args: ${want.map((a) => `[${a}]`).join(' ')}\n`), r.stdout);
+    });
+
+  // Regression: the path-shape rule above caught Windows switches whose
+  // value has a "." or a "/", so /out:hello.exe became
+  // \\wsl.localhost\<distro>\out:hello.exe and /p:OutDir=bin/x lost its
+  // colon. A "/" argument whose first segment holds ":" or "=" is a
+  // switch. A ":" or "=" in a later segment does not make it one.
+  const valueSwitches = ['/out:hello.exe', '/p:Version=1.2.3', '/Fe:a.exe', '/D_X=1.0',
+    '/p:OutDir=bin/x'];
+  const kept = ['/c', '/S', '/?', '/batch', '//server/share'];
+  const keptPaths = ['/newfile.txt', '/newdir/', '/a/b', '/a/b=c.txt'];
+  await t.test('/switches with a value pass through, root paths are still translated',
+    { skip: [...valueSwitches, ...kept, ...keptPaths, '/p', '/a'].some((a) => fs.existsSync(a))
+      && 'a test name exists here' },
+    () => {
+      const r = winrun(['--dry-run', 'wolframscript', ...valueSwitches, ...kept, ...keptPaths]);
+      assert.strictEqual(r.status, 0, r.stderr);
+      const root = wp('/').replace(/\\$/, '');
+      const want = [...valueSwitches, ...kept, `${root}\\newfile.txt`, `${root}\\newdir`,
+        `${root}\\a\\b`, `${root}\\a\\b=c.txt`];
+      assert.ok(r.stdout.endsWith(`args: ${want.map((a) => `[${a}]`).join(' ')}\n`), r.stdout);
+
+      const empty = winrun(['--dry-run', '-C', '', 'wolframscript', ...valueSwitches]);
+      assert.strictEqual(empty.status, 1, empty.stdout);
+      assert.match(empty.stderr, /cannot enter working directory ''/);
+      assert.strictEqual(empty.stdout, '');
     });
 
   // The parent-"/" exception must not reach a drive root, whose parent

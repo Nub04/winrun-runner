@@ -159,14 +159,17 @@ fi
 #   * the argument exists on disk;
 #   * a relative argument names a file that does not exist yet, but
 #     whose PARENT directory does -- an output path;
-#   * an absolute argument (one leading /) that does not exist and looks
-#     like a path: its name holds a ".", it ends with "/", or it has
-#     more than one segment. /newfile.txt, /newdir/ and /a/b are
-#     translated, even when the parent folder is missing.
+#   * an absolute argument (one leading /) that does not exist, is not a
+#     switch (below), and looks like a path: its name holds a ".", it
+#     ends with "/", or it has more than one segment. /newfile.txt,
+#     /newdir/ and /a/b are translated, even when the parent folder is
+#     missing.
 #
-# An absolute argument that is a single bare name, with no "." and no
-# trailing "/", is taken for a Windows switch and left alone: /c, /S,
-# /?, /batch, /nosplash, /r. So is anything starting with //, which is
+# An absolute argument is taken for a Windows switch and left alone when
+# it is a single bare name, with no "." and no trailing "/" (/c, /S, /?,
+# /batch, /nosplash, /r), or when its first segment, from the leading /
+# up to the next /, holds a ":" or "=" (/out:hello.exe, /p:Version=1.2.3,
+# /D_X=1.0, /p:OutDir=bin/x). So is anything starting with //, which is
 # a UNC path already. A real file or folder of that name still counts,
 # by the first rule.
 #
@@ -202,6 +205,11 @@ _translate_at() {
     fi
     case "$2" in                               # shape of the argument, not of $p
       //*) return 1 ;;                         # UNC: already a Windows path
+      /*)                                      # a switch with a value: /out:a.exe
+        local seg="${2#/}"; seg="${seg%%/*}"
+        case "$seg" in *[:=]*) return 1 ;; esac ;;
+    esac
+    case "$2" in
       /*/*|/*.*)                               # absolute and path-shaped
         local d; d=$(dirname -- "$p")
         local wd; wd=$(wslpath -w "$d" 2>/dev/null) || return 1
