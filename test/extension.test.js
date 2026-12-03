@@ -1,0 +1,158 @@
+// The VS Code wiring, driven through a mock `vscode` module. Runs go to
+// a FAKE winrun script, so nothing here can start a Windows program.
+// Set WINRUN_EXT=/path/to/extension.js to run these against another
+// copy (for example the pre-fix baseline).
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const { makeVscode, editorFor, loadExtension } = require('./helpers/vscode-mock.js');
+
+const EXT = process.env.WINRUN_EXT || path.join(__dirname, '..', 'extension.js');
+const REPO = path.join(__dirname, '..');
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'winrun-ext-'));
+test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+const fakeWinrun = path.join(tmp, 'bin', 'fake-winrun');
+fs.mkdirSync(path.dirname(fakeWinrun), { recursive: true });
+fs.writeFileSync(fakeWinrun, `#!/usr/bin/env bash
+if [ "$1" = --list ]; then sleep 0.4; echo "  matlab         FAKE-MATLAB"; exit 0; fi
+printf 'cwd=%s\\n' "$PWD"
+for a in "$@"; do printf '<%s>\\n' "$a"; done
+printf 'Gr\\xc3'; sleep 0.1; printf '\\xbc\\xc3\\x9fe\\n'
+[ -f "$PWD/.sleep" ] && sleep 1
+[ -f "$PWD/.fail" ] && exit 3
+exit 0
+`, { mode: 0o755 });
+
+function setup(t, { config = {}, folders = [], file, extensionPath = REPO } = {}) {
+  const { vscode, state } = makeVscode({
+    config: { path: fakeWinrun, matlabPrelude: 'rehash;', ...config }, folders });
+  const ext = loadExtension(EXT, vscode);
+  if (file) state.activeTextEditor = editorFor(file);
+  const ctx = { subscriptions: [], extensionPath };
+  ext.activate(ctx);
+  t.after(() => ctx.subscriptions.forEach((d) => d.dispose && d.dispose()));
+  return { state, ext };
+}
+
+async function waitFor(pred, ms = 5000) {
+  const end = Date.now() + ms;
+  while (!pred()) {
+    if (Date.now() > end) throw new Error('timed out waiting');
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+const text = (state) => state.output.join('');
+const finished = (state) => /(exit 0|exited \d+|killed by \w+) after/.test(text(state));
+
+function project(name) {
+  const dir = path.join(tmp, name, 'my figs é');
+  fs.mkdirSync(dir, { recursive: true });
+  const m = path.join(dir, "decay it's.m");
+  fs.writeFileSync(m, 'disp(1)\n');
+  return { dir, m };
+}
+
+test('run passes cwd and args through and decodes UTF-8 output', async (t) => {
+  const { dir, m } = project('run');
+  const { state } = setup(t, { file: m });
+  await state.commands['winrun.runActiveFile']();
+  await waitFor(() => finished(state));
+  const out = text(state);
+  assert.ok(out.includes(`cwd=${dir}\n`), out);
+  assert.ok(out.includes('<matlab>\n<-batch>\n'), out);
+  assert.ok(out.includes("<rehash; run('decay it''s.m');>"), out);
+  assert.ok(out.includes('Grüße\n'), 'multi-byte output split across writes: ' + out);
+  assert.ok(!out.includes('�'));
+  assert.deepStrictEqual(state.errors, []);
+});
+
+test('a non-zero exit is reported once, with the code', async (t) => {
+  const { dir, m } = project('fail');
+  fs.writeFileSync(path.join(dir, '.fail'), '');
+  const { state } = setup(t, { file: m });
+  await state.commands['winrun.runActiveFile']();
+  await waitFor(() => finished(state));
+  assert.ok(text(state).includes('exited 3 after'), text(state));
+  assert.strictEqual(state.errors.length, 1);
+  assert.match(state.errors[0], /matlab exited 3/);
+});
+
+// Regression: a spawn failure fired 'error' and then 'close', so the
+// user got two error popups, the second saying "exited -2".
+test('a launch failure is reported once', async (t) => {
+  const gone = path.join(tmp, 'deleted-dir', 'x.m');   // dir never created
+  const { state } = setup(t, { file: gone });
+  await state.commands['winrun.runActiveFile']();
+  await waitFor(() => state.errors.length > 0);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.strictEqual(state.errors.length, 1, JSON.stringify(state.errors));
+  assert.ok(text(state).includes('failed to launch'), text(state));
+});
+
+// Regression: a second Ctrl+Alt+R while MATLAB was still running
+// started a second MATLAB.
+test('a second run of a file that is still running asks first', async (t) => {
+  const { dir, m } = project('busy');
+  fs.writeFileSync(path.join(dir, '.sleep'), '');
+  const { state } = setup(t, { file: m });
+  await state.commands['winrun.runActiveFile']();
+  await state.commands['winrun.runActiveFile']();      // dismissed
+  const starts = () => (text(state).match(/^\$ cd /gm) || []).length;
+  assert.strictEqual(starts(), 1);
+  assert.strictEqual(state.warnings.length, 1);
+  assert.match(state.warnings[0], /still running/);
+  await waitFor(() => finished(state));
+  // After it finishes, a new run starts without asking.
+  await state.commands['winrun.runActiveFile']();
+  assert.strictEqual(starts(), 2);
+  assert.strictEqual(state.warnings.length, 1);
+  await waitFor(() => (text(state).match(/exit 0 after/g) || []).length === 2);
+});
+
+// Regression: diagnostics used spawnSync, which froze the extension
+// host for as long as `winrun --list` took to glob the Windows drive.
+test('diagnostics does not block the extension host', async (t) => {
+  const { m } = project('diag');
+  const { state } = setup(t, { file: m });
+  const t0 = process.hrtime.bigint();
+  const p = state.commands['winrun.diagnostics']();
+  const blockedMs = Number(process.hrtime.bigint() - t0) / 1e6;
+  assert.ok(blockedMs < 200, `handler blocked for ${blockedMs.toFixed(0)} ms`);
+  await p;
+  await waitFor(() => text(state).includes('FAKE-MATLAB'));
+  assert.ok(text(state).includes(`winrun      : ${fakeWinrun}`), text(state));
+});
+
+// Regression: installed standalone, the extension looked only for
+// tools/winrun near the file, so it never found the script it ships.
+test('with no tools/winrun nearby the bundled copy is used', (t) => {
+  const { m } = project('standalone');
+  const { state } = setup(t, { file: m, config: { path: '' } });
+  assert.strictEqual(state.status.visible, true);
+  assert.strictEqual(state.status.text, '$(play) winrun: matlab');
+  assert.ok(state.status.tooltip.includes(path.join(REPO, 'winrun')), state.status.tooltip);
+});
+
+test('changing winrun.path refreshes the status bar', (t) => {
+  const { m } = project('cfg');
+  const { state } = setup(t, { file: m, extensionPath: path.join(tmp, 'no-ext') });
+  assert.strictEqual(state.status.text, '$(play) winrun: matlab');
+  state.config.path = path.join(tmp, 'missing-winrun');
+  for (const f of state.configListeners) {
+    f({ affectsConfiguration: (s) => s === 'winrun' || s.startsWith('winrun.') });
+  }
+  assert.strictEqual(state.status.text, '$(warning) winrun: not found');
+});
+
+test('activation does no work for files it cannot run', (t) => {
+  const p = path.join(tmp, 'x.py');
+  const { state } = setup(t, { file: p });
+  assert.strictEqual(state.status.visible, false);
+});

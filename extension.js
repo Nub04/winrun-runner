@@ -59,10 +59,10 @@ function buildInvocation(tool, filePath, opts) {
   throw new Error(`winrun: no runner for tool ${JSON.stringify(tool)}`);
 }
 
-// Find tools/winrun by walking up from the file, then falling back to
-// the workspace roots. Walking up first means a file inside a nested
-// checkout uses that checkout's winrun.
-function findWinrun(startDir, roots, configured) {
+// Find tools/winrun by walking up from the file, then the workspace
+// roots, then the copy bundled with the extension. Walking up first
+// means a file inside a nested checkout uses that checkout's winrun.
+function findWinrun(startDir, roots, configured, bundled) {
   if (configured) return fs.existsSync(configured) ? configured : null;
   const tried = [];
   let dir = startDir;
@@ -80,7 +80,39 @@ function findWinrun(startDir, roots, configured) {
     const cand2 = path.join(r, 'tools', 'winrun');
     if (fs.existsSync(cand2)) return cand2;
   }
+  if (bundled && fs.existsSync(bundled)) return bundled;
   return null;
+}
+
+// How to start winrun. It is a bash script; when the file has lost its
+// execute bit (copied off a Windows drive, or unpacked from a zip that
+// did not keep modes) spawning it directly fails with EACCES, so run it
+// through bash instead.
+function winrunCommand(winrun, args) {
+  try {
+    fs.accessSync(winrun, fs.constants.X_OK);
+    return { file: winrun, args };
+  } catch (_) {
+    return { file: 'bash', args: [winrun, ...args] };
+  }
+}
+
+// Wires a child's output into `sink` (a function taking a string).
+// setEncoding makes Node decode through a StringDecoder, so a UTF-8
+// character split across two pipe reads is not turned into U+FFFD.
+function pipeOutput(child, sink) {
+  for (const s of [child.stdout, child.stderr]) {
+    if (!s) continue;
+    s.setEncoding('utf8');
+    s.on('data', sink);
+  }
+}
+
+// One line describing how a child ended, or null for a clean exit.
+function describeExit(code, signal) {
+  if (code === 0) return null;
+  if (signal) return `killed by ${signal}`;
+  return `exited ${code}`;
 }
 
 // ---------------------------------------------------------------------
@@ -98,12 +130,15 @@ function activate(context) {
   status.command = 'winrun.diagnostics';
   context.subscriptions.push(status);
 
+  const bundled = path.join(context.extensionPath, 'winrun');
+
   function resolveWinrun(filePath) {
     const cfg = vscode.workspace.getConfiguration('winrun');
     const configured = (cfg.get('path') || '').trim();
     const roots = (vscode.workspace.workspaceFolders || [])
       .map((f) => f.uri.fsPath);
-    return findWinrun(path.dirname(filePath || ''), roots, configured);
+    return findWinrun(
+      filePath ? path.dirname(filePath) : '', roots, configured, bundled);
   }
 
   function refreshStatus() {
@@ -116,13 +151,21 @@ function activate(context) {
     status.text = wr ? `$(play) winrun: ${tool}` : '$(warning) winrun: not found';
     status.tooltip = wr
       ? `Ctrl+Alt+R runs this file in Windows ${tool} via ${wr}`
-      : 'tools/winrun was not found. Set winrun.path in settings.';
+      : 'winrun was not found. Set winrun.path in settings.';
     status.show();
   }
 
   context.subscriptions.push(
-    vscode.window.onDidChangeActiveTextEditor(refreshStatus));
+    vscode.window.onDidChangeActiveTextEditor(refreshStatus),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration('winrun')) refreshStatus();
+    }));
   refreshStatus();
+
+  // Files with a run in progress. A second Ctrl+Alt+R on the same file
+  // would otherwise start a second MATLAB, which costs a gigabyte or
+  // more of memory and races the first one on the same outputs.
+  const running = new Set();
 
   async function run(toolOverride) {
     const ed = vscode.window.activeTextEditor;
@@ -147,8 +190,14 @@ function activate(context) {
     const winrun = resolveWinrun(filePath);
     if (!winrun) {
       vscode.window.showErrorMessage(
-        'winrun: could not find tools/winrun. Set "winrun.path".');
+        'winrun: could not find winrun. Set "winrun.path".');
       return;
+    }
+    if (running.has(filePath)) {
+      const again = await vscode.window.showWarningMessage(
+        `winrun: ${path.basename(filePath)} is still running. ` +
+        'Start another run alongside it?', 'Run again');
+      if (again !== 'Run again') return;
     }
 
     const cfg = vscode.workspace.getConfiguration('winrun');
@@ -163,20 +212,28 @@ function activate(context) {
     out.appendLine('-'.repeat(60));
 
     const started = Date.now();
-    const child = cp.spawn(winrun, args, { cwd });
-    child.stdout.on('data', (d) => out.append(d.toString()));
-    child.stderr.on('data', (d) => out.append(d.toString()));
+    const cmd = winrunCommand(winrun, args);
+    const child = cp.spawn(cmd.file, cmd.args, { cwd });
+    running.add(filePath);
+    let launchFailed = false;
+    pipeOutput(child, (s) => out.append(s));
     child.on('error', (e) => {
+      // 'close' still follows; it must not report a second failure.
+      launchFailed = true;
+      running.delete(filePath);
       out.appendLine(`winrun: failed to launch: ${e.message}`);
       vscode.window.showErrorMessage(`winrun: ${e.message}`);
     });
-    child.on('close', (code) => {
+    child.on('close', (code, signal) => {
+      running.delete(filePath);
+      if (launchFailed) return;
       const secs = ((Date.now() - started) / 1000).toFixed(1);
+      const bad = describeExit(code, signal);
       out.appendLine('-'.repeat(60));
-      out.appendLine(`exit ${code} after ${secs}s`);
-      if (code !== 0) {
+      out.appendLine(`${bad || 'exit 0'} after ${secs}s`);
+      if (bad) {
         vscode.window.showErrorMessage(
-          `winrun: ${tool} exited ${code}. See the winrun output channel.`);
+          `winrun: ${tool} ${bad}. See the winrun output channel.`);
       }
     });
   }
@@ -200,15 +257,25 @@ function activate(context) {
       out.appendLine(`active file : ${fp || '(none)'}`);
       out.appendLine(`tool guess  : ${fp ? pickTool(fp) : '(n/a)'}`);
       out.appendLine(`winrun      : ${winrun || 'NOT FOUND'}`);
-      if (!winrun) return;
-      const r = cp.spawnSync(winrun, ['--list'], { encoding: 'utf8' });
-      out.appendLine('--- winrun --list ---');
-      out.append(r.stdout || '');
-      out.append(r.stderr || '');
-      out.appendLine(
-        'Note: this extension runs files. It does NOT restore the ' +
-        'MathWorks language server, which needs a MATLAB sharing this ' +
-        'filesystem -- i.e. a Linux MATLAB inside WSL.');
+      if (!winrun) return undefined;
+      // Asynchronous on purpose: --list globs the Windows drive over
+      // the WSL file bridge, and a synchronous spawn would freeze every
+      // extension in this host until it returns.
+      return new Promise((resolve) => {
+        const cmd = winrunCommand(winrun, ['--list']);
+        cp.execFile(cmd.file, cmd.args, { encoding: 'utf8', timeout: 30000 },
+          (err, stdout, stderr) => {
+            out.appendLine('--- winrun --list ---');
+            out.append(stdout || '');
+            out.append(stderr || '');
+            if (err && !stdout) out.appendLine(`winrun: ${err.message}`);
+            out.appendLine(
+              'Note: this extension runs files. It does NOT restore the ' +
+              'MathWorks language server, which needs a MATLAB sharing ' +
+              'this filesystem -- i.e. a Linux MATLAB inside WSL.');
+            resolve();
+          });
+      });
     }));
 }
 
@@ -217,5 +284,6 @@ function deactivate() {}
 module.exports = {
   activate, deactivate,
   // exported for selftest.js
-  pickTool, buildInvocation, findWinrun,
+  pickTool, buildInvocation, findWinrun, winrunCommand, pipeOutput,
+  describeExit,
 };
