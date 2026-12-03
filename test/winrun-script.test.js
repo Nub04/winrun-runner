@@ -36,6 +36,9 @@ const wsTen = fake('Wolfram Research/Wolfram/10.0/wolframscript.exe');
 // Only the 14.x+ notebook front end exists, so one of the two
 // `mathematica` globs is unmatched: the partial-glob case.
 const nb = fake('Wolfram Research/Wolfram/10.0/WolframNB.exe');
+// The standalone WolframScript install has no version folder. Next to a
+// versioned install it must not win just because of how its path sorts.
+const wsStandalone = fake('Wolfram Research/WolframScript/wolframscript.exe');
 
 const work = path.join(tmp, 'work dir', 'Grüße');
 fs.mkdirSync(path.join(work, 'sub'), { recursive: true });
@@ -68,6 +71,7 @@ test('--list resolves each alias to the newest fake, partial globs included', ()
   assert.ok(line('mathematica').endsWith(nb), line('mathematica'));
   assert.ok(line('wolframkernel').includes('(not found)'), line('wolframkernel'));
   assert.ok(!r.stdout.includes(matlabOld) && !r.stdout.includes(wsNine));
+  assert.ok(!r.stdout.includes(wsStandalone), r.stdout);
 });
 
 test('usage errors are reported, not bash "unbound variable"', () => {
@@ -241,6 +245,19 @@ test('path translation', { skip: !hasWslpath && 'wslpath not available' }, async
       assert.strictEqual(r.status, 0, r.stderr);
       assert.ok(r.stdout.includes(`[${wp('/mnt/c').replace(/\\$/, '')}\\wr-no-such.txt]`), r.stdout);
     });
+
+  // What the extension sends for a .wl file, through the real script:
+  // the bare name must come out as one whole Windows path, whatever
+  // shell-special characters it holds.
+  await t.test('the extension\'s -file NAME survives quotes, $, backticks and brackets', () => {
+    const { buildInvocation } = require('../extension.js');
+    const name = 'it\'s $HOME `id` (1) [2] {3} & ; | "q" é😀.wl';
+    fs.writeFileSync(path.join(work, name), '');
+    const inv = buildInvocation('wolframscript', path.join(work, name), {});
+    const r = winrun(['--dry-run', ...inv.args], { cwd: inv.cwd });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(r.stdout.endsWith(`args: [-file] [${wp(path.join(work, name))}]\n`), r.stdout);
+  });
 
   // Documented behaviour: -C only sets the working directory. A relative
   // argument that exists only inside DIR is not looked up there.
