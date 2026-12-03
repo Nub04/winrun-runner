@@ -51,9 +51,13 @@ winrun --dry-run matlab -batch "run('x.m')"
 
 `PROGRAM` is an alias (`matlab`, `wolframscript`, `mathematica`,
 `wolframkernel`), a path to an `.exe`, or a name on `PATH`. Aliases pick the
-newest install under `C:\Program Files`. An argument is translated to a Windows
-path only if it exists, or if its parent folder exists (an output file); flags
-and everything after `--` are passed through unchanged. Set
+newest install under `C:\Program Files`. A name without a slash is looked up on
+`PATH` only, never in the current folder; a relative path such as `./tool.exe`
+is resolved from the folder you call `winrun` from, even with `-C`. An argument
+is translated to a Windows path only if it exists, or if its parent folder
+exists (an output file); flags and everything after `--` are passed through
+unchanged. With `-C DIR`, a relative argument is looked up in the folder you
+call `winrun` from first, then in `DIR`. Set
 `WINRUN_PROGRAM_FILES` to look for the aliases somewhere other than
 `/mnt/c/Program Files`; the tests use this to point at fake programs.
 

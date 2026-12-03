@@ -48,10 +48,15 @@ const ENV = {
   WINRUN_PROGRAM_FILES: PF,
   LANG: 'C.UTF-8',
 };
+// opts.env may replace PATH or point WINRUN_PROGRAM_FILES at another
+// folder, but only one inside tmp: if the variable were ever unset the
+// aliases would resolve to the real C:\\Program Files.
 function winrun(args, opts = {}) {
-  assert.strictEqual(ENV.WINRUN_PROGRAM_FILES, PF);
+  const env = { ...ENV, ...(opts.env || {}) };
+  assert.ok(env.WINRUN_PROGRAM_FILES && env.WINRUN_PROGRAM_FILES.startsWith(tmp + path.sep),
+    'WINRUN_PROGRAM_FILES must stay inside the test tree');
   return cp.spawnSync('bash', [WINRUN, ...args],
-    { cwd: opts.cwd || work, env: ENV, encoding: 'utf8' });
+    { cwd: opts.cwd || work, env, encoding: 'utf8' });
 }
 
 test('--list resolves each alias to the newest fake, partial globs included', () => {
@@ -81,6 +86,69 @@ test('a program found on PATH or as a builtin is used as found', () => {
   const r = winrun(['--dry-run', 'echo', 'x']);
   assert.strictEqual(r.status, 0, r.stderr);
   assert.ok(r.stdout.includes('exe: echo\n'), r.stdout);
+});
+
+// Regression: a bare PROGRAM name was pinned to a same-named entry in
+// the current folder ("$PWD/name") instead of being looked up on PATH.
+test('a bare PROGRAM name is looked up on PATH, never in the current folder', async (t) => {
+  const here = path.join(tmp, 'shadow');
+  const bin = path.join(tmp, 'shadow-bin');
+  fs.mkdirSync(path.join(here, 'echo'), { recursive: true });   // a folder named echo
+  fs.mkdirSync(bin, { recursive: true });
+  const say = (who) => `#!/usr/bin/env bash\nprintf '${who}\\n'\n`;
+  fs.writeFileSync(path.join(bin, 'wr-fake-tool'), say('from-PATH'), { mode: 0o755 });
+  fs.writeFileSync(path.join(here, 'wr-fake-tool'), say('from-cwd'), { mode: 0o755 });
+  fs.writeFileSync(path.join(here, 'matlab'), say('local-matlab'), { mode: 0o755 });
+  const emptyPF = path.join(tmp, 'empty Program Files');
+  fs.mkdirSync(emptyPF, { recursive: true });
+
+  await t.test('a folder with the same name does not hide the PATH program', () => {
+    const dry = winrun(['--dry-run', 'echo', 'hi'], { cwd: here });
+    assert.strictEqual(dry.status, 0, dry.stderr);
+    assert.ok(dry.stdout.includes('exe: echo\n'), dry.stdout);
+    const r = winrun(['echo', 'hi'], { cwd: here });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.strictEqual(r.stdout, 'hi\n');
+  });
+
+  await t.test('an executable file with the same name does not shadow PATH', () => {
+    const env = { PATH: `${bin}:${ENV.PATH}` };
+    const dry = winrun(['--dry-run', 'wr-fake-tool'], { cwd: here, env });
+    assert.ok(dry.stdout.includes('exe: wr-fake-tool\n'), dry.stdout);
+    const r = winrun(['wr-fake-tool'], { cwd: here, env });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.strictEqual(r.stdout, 'from-PATH\n');
+  });
+
+  // The form the extension can reach: `winrun matlab ...` with no MATLAB
+  // install found and a file called matlab next to the .m file. Dry run
+  // only, so nothing named matlab is ever executed here.
+  await t.test('an unresolved alias does not fall back to a local file', () => {
+    const r = winrun(['--dry-run', 'matlab', '-batch', 'x'],
+      { cwd: here, env: { WINRUN_PROGRAM_FILES: emptyPF } });
+    assert.strictEqual(r.status, 127, r.stdout);
+    assert.match(r.stderr, /cannot find 'matlab'/);
+  });
+
+  await t.test('a name that is only in the current folder is not found', () => {
+    const r = winrun(['--dry-run', 'wr-fake-tool'], { cwd: here });
+    assert.strictEqual(r.status, 127, r.stdout);
+  });
+
+  await t.test('a path with a slash still uses the file it names', () => {
+    const r = winrun(['./wr-fake-tool'], { cwd: here });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.strictEqual(r.stdout, 'from-cwd\n');
+  });
+});
+
+// The help text is the header comment, which used to be cut off one
+// line early.
+test('--help prints the whole header and no code', () => {
+  const r = winrun(['--help']);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /already on PATH\.\n$/);
+  assert.doesNotMatch(r.stdout, /set -uo/);
 });
 
 test('unknown program exits 127', () => {
@@ -125,6 +193,36 @@ test('path translation', { skip: !hasWslpath && 'wslpath not available' }, async
     assert.strictEqual(r.status, 0, r.stderr);
     assert.ok(r.stdout.includes(`cwd: ${wp(path.join(work, 'sub'))}`), r.stdout);
     assert.ok(r.stdout.includes(`[${wp(path.join(work, 'sub', 'inner.wl'))}]`), r.stdout);
+  });
+
+  // Baseline behaviour, kept: an argument that exists relative to the
+  // caller's folder is translated even when -C names another folder.
+  await t.test('-C DIR still translates arguments relative to the caller', () => {
+    const r = winrun(['--dry-run', '-C', 'sub', 'wolframscript', '-file', 'a b.wl']);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(r.stdout.includes(`[${wp(path.join(work, 'a b.wl'))}]`), r.stdout);
+  });
+
+  await t.test('-C DIR: the caller\'s folder wins when a name exists in both', () => {
+    fs.writeFileSync(path.join(work, 'both.wl'), '');
+    fs.writeFileSync(path.join(work, 'sub', 'both.wl'), '');
+    const r = winrun(['--dry-run', '-C', 'sub', 'wolframscript', 'both.wl', 'sub/out.txt']);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(r.stdout.includes(`[${wp(path.join(work, 'both.wl'))}]`), r.stdout);
+    assert.ok(r.stdout.includes(`[${wp(path.join(work, 'sub'))}\\out.txt]`), r.stdout);
+  });
+
+  await t.test('-C DIR: an output path is tried in the caller\'s folder, then DIR', () => {
+    fs.mkdirSync(path.join(work, 'sub', 'deep'), { recursive: true });
+    const r = winrun(['--dry-run', '-C', 'sub', 'wolframscript', 'deep/new.txt', 'nope/new.txt']);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(r.stdout.includes(`[${wp(path.join(work, 'sub', 'deep'))}\\new.txt]`), r.stdout);
+    assert.ok(r.stdout.includes('[nope/new.txt]'), r.stdout);
+  });
+
+  await t.test('a bare name that does not exist is not treated as an output path', () => {
+    const r = winrun(['--dry-run', '-C', 'sub', 'wolframscript', 'fresh.txt']);
+    assert.ok(r.stdout.includes('[fresh.txt]'), r.stdout);
   });
 
   await t.test('-C to a missing directory fails cleanly', () => {

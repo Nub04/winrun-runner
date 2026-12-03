@@ -25,7 +25,7 @@ const path = require('path');
 
 // ---------------------------------------------------------------------
 // Pure logic, kept free of `vscode` so it can be exercised outside the
-// IDE. See selftest.js.
+// IDE. See test/logic.test.js.
 // ---------------------------------------------------------------------
 
 // .wl is unambiguous. .m is NOT -- it is both a MATLAB script and a
@@ -288,7 +288,7 @@ function deactivate() {}
 
 module.exports = {
   activate, deactivate,
-  // exported for selftest.js
+  // exported for the tests in test/
   pickTool, buildInvocation, findWinrun, winrunCommand, pipeOutput,
   describeExit,
 };

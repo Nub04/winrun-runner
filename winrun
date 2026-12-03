@@ -25,14 +25,16 @@
 # --------------------
 # Nothing here makes a Windows program share Linux /tmp, so it does not
 # repair the MATLAB extension's live connection -- that needs a Linux
-# MATLAB inside WSL. See paper/figspec/RUNNING.md.
+# MATLAB inside WSL.
 #
 # USAGE
 #   winrun [-C DIR] PROGRAM [ARGS...]
 #   winrun --list
 #   winrun --dry-run matlab -batch "run('decay_thm51.m')"
 #
-#   -C DIR      run with DIR as the working directory (default: $PWD)
+#   -C DIR      run with DIR as the working directory (default: $PWD);
+#               relative ARGS are looked up in the calling folder
+#               first, then in DIR
 #   --dry-run   print the translated command instead of running it
 #   --list      show the Windows programs this script can find
 #   --          stop translating; everything after is passed verbatim
@@ -100,7 +102,7 @@ KNOWN_ALIASES="matlab wolframscript mathematica wolframkernel"
 CWD="$PWD"
 DRY=0
 if [ $# -eq 0 ]; then
-    sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '/^set -uo/q;2,$p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
 fi
 
@@ -119,7 +121,7 @@ while [ $# -gt 0 ]; do
       -C)
         if [ $# -lt 2 ]; then echo "winrun: -C needs a directory" >&2; exit 2; fi
         CWD="$2"; shift 2 ;;
-      -h|--help) sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+      -h|--help) sed -n '/^set -uo/q;2,$p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
       *) break ;;
     esac
 done
@@ -130,17 +132,20 @@ if [ $# -eq 0 ]; then
 fi
 PROG="$1"; shift
 
+# A PROGRAM with a slash is a path, looked up from the caller's folder
+# and pinned there, because the program is started after the cd below.
+# A bare name is looked up on PATH only, as exec itself would; a file of
+# the same name in the current folder must not shadow it. `type -P`
+# finds files only (exec cannot run a builtin) and needs no subshell.
 if resolve_alias "$PROG"; then
     EXE="$REPLY"
-elif [ -e "$PROG" ]; then
-    # The program is started after the cd below, so a relative path to
-    # it is pinned to the directory it was found from.
+elif case "$PROG" in */*) [ -e "$PROG" ] ;; *) false ;; esac; then
     case "$PROG" in
       /*) EXE="$PROG" ;;
       *) EXE="$PWD/$PROG" ;;
     esac
-elif EXE=$(command -v "$PROG" 2>/dev/null); then
-    :
+elif case "$PROG" in */*) false ;; *) type -P -- "$PROG" >/dev/null 2>&1 ;; esac; then
+    EXE="$PROG"
 else
     echo "winrun: cannot find '$PROG'." >&2
     echo "winrun: known aliases:$(for a in $KNOWN_ALIASES; do printf ' %s' "$a"; done)" >&2
@@ -160,33 +165,52 @@ fi
 # slash" rule would mangle `-batch`, a regexp, or a MATLAB expression
 # like run('a/b.m'), so the test is existence, not shape.
 #
-# Relative arguments are resolved against the working directory the
-# program will run in (-C DIR), so the script changes there first.
+# With -C DIR, a relative argument is looked up in the caller's folder
+# first, as it always was, and then in DIR. So `winrun -C sub prog x.wl`
+# translates ./x.wl if it exists, else sub/x.wl. PROGRAM, by contrast,
+# is only ever looked up from the caller's folder (see above).
 # translate() leaves its result in REPLY, again to avoid a subshell per
 # argument.
+ORIG="$PWD"
 if ! cd -- "$CWD" 2>/dev/null; then
     echo "winrun: cannot enter working directory '$CWD'" >&2
     exit 1
 fi
 
-translate() {
-    local a="$1"
-    REPLY="$a"
-    case "$a" in
-      -*) return ;;                            # never touch a flag
-    esac
-    if [ -e "$a" ]; then
-        REPLY=$(wslpath -w "$a" 2>/dev/null) || REPLY="$a"
-        return
+# _translate_at PREFIX ARG: translate ARG as seen through PREFIX ("" for
+# the current folder, or "$ORIG/"). Returns 1, leaving REPLY alone, if
+# ARG is not a path there.
+_translate_at() {
+    local p="$1$2"
+    if [ -e "$p" ]; then
+        REPLY=$(wslpath -w "$p" 2>/dev/null) || REPLY="$2"
+        return 0
     fi
-    case "$a" in
+    case "$2" in                               # shape of the argument, not of $p
       */*)
-        local d; d=$(dirname -- "$a")
+        local d; d=$(dirname -- "$p")
         if [ -d "$d" ]; then
-            local wd; wd=$(wslpath -w "$d" 2>/dev/null) || return
-            REPLY="${wd%\\}\\$(basename -- "$a")"
+            local wd; wd=$(wslpath -w "$d" 2>/dev/null) || return 1
+            REPLY="${wd%\\}\\$(basename -- "$2")"
+            return 0
         fi ;;
     esac
+    return 1
+}
+
+translate() {
+    REPLY="$1"
+    case "$1" in
+      -*) ;;                                   # never touch a flag
+      /*) _translate_at "" "$1" ;;
+      *)
+        if [ "$PWD" = "$ORIG" ]; then
+            _translate_at "" "$1"
+        else
+            _translate_at "${ORIG%/}/" "$1" || _translate_at "" "$1"
+        fi ;;
+    esac
+    return 0
 }
 
 ARGS=()
