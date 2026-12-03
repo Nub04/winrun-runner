@@ -161,6 +161,31 @@ test('--dry-run tells no arguments apart from one empty argument', () => {
   assert.ok(empty.stdout.endsWith('\nargs: []\n'), empty.stdout);
 });
 
+test('--list with nothing installed reports every alias as not found', () => {
+  const none = path.join(tmp, 'nothing installed');
+  fs.mkdirSync(none, { recursive: true });
+  const r = winrun(['--list'], { env: { WINRUN_PROGRAM_FILES: none } });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const lines = r.stdout.trim().split('\n');
+  assert.strictEqual(lines.length, 4, r.stdout);
+  for (const l of lines) assert.match(l, /\(not found\)$/);
+});
+
+// A wslpath that always fails stands in for running outside WSL or a
+// broken interop setup. Runs everywhere, wslpath installed or not.
+test('a failing wslpath stops the run before anything starts', () => {
+  const bin = path.join(tmp, 'broken-wslpath');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(bin, 'wslpath'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  const env = { PATH: `${bin}:${ENV.PATH}` };
+  for (const pre of [['--dry-run'], []]) {
+    const r = winrun([...pre, 'wolframscript', '-file', 'a b.wl'], { env });
+    assert.strictEqual(r.status, 1, r.stdout);
+    assert.match(r.stderr, /cannot translate working directory/);
+    assert.strictEqual(r.stdout, '', 'the fake program must not have run');
+  }
+});
+
 test('unknown program exits 127', () => {
   const r = winrun(['no-such-program-xyz']);
   assert.strictEqual(r.status, 127);
@@ -207,6 +232,15 @@ test('path translation', { skip: !hasWslpath && 'wslpath not available' }, async
     assert.ok(r.stdout.includes(`args: ${sw.map((s) => `[${s}]`).join(' ')} `), r.stdout);
     assert.ok(r.stdout.includes(`[${wp('/tmp')}\\wr-no-such.txt]`), r.stdout);
   });
+
+  // The parent-"/" exception must not reach a drive root, whose parent
+  // is /mnt/c rather than /. Dry run only; nothing is created there.
+  await t.test('an output path at the root of a Windows drive becomes C:\\name',
+    { skip: !fs.existsSync('/mnt/c/') && 'no /mnt/c' }, () => {
+      const r = winrun(['--dry-run', 'wolframscript', '/mnt/c/wr-no-such.txt']);
+      assert.strictEqual(r.status, 0, r.stderr);
+      assert.ok(r.stdout.includes(`[${wp('/mnt/c').replace(/\\$/, '')}\\wr-no-such.txt]`), r.stdout);
+    });
 
   // Documented behaviour: -C only sets the working directory. A relative
   // argument that exists only inside DIR is not looked up there.
