@@ -212,6 +212,17 @@ test('an untitled buffer is not run', async (t) => {
   assert.strictEqual(state.errors.length, 1, JSON.stringify(state.errors));
 });
 
+test('with no winrun anywhere, a run reports it once and starts nothing', async (t) => {
+  const { m } = project('nowinrun');
+  const { state } = setup(t, { file: m, config: { path: '' },
+    extensionPath: path.join(tmp, 'no-ext') });
+  assert.strictEqual(state.status.text, '$(warning) winrun: not found');
+  await state.commands['winrun.runActiveFile']();
+  assert.ok(!text(state).includes('$ cd '), text(state));
+  assert.strictEqual(state.errors.length, 1, JSON.stringify(state.errors));
+  assert.match(state.errors[0], /could not find winrun/);
+});
+
 test('activation does no work for files it cannot run', (t) => {
   const p = path.join(tmp, 'x.py');
   const { state } = setup(t, { file: p });

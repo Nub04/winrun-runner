@@ -36,8 +36,9 @@ const wsTen = fake('Wolfram Research/Wolfram/10.0/wolframscript.exe');
 // Only the 14.x+ notebook front end exists, so one of the two
 // `mathematica` globs is unmatched: the partial-glob case.
 const nb = fake('Wolfram Research/Wolfram/10.0/WolframNB.exe');
-// The standalone WolframScript install has no version folder. Next to a
-// versioned install it must not win just because of how its path sorts.
+// The standalone WolframScript install has no version folder. This
+// records today's choice: next to a versioned install, the versioned
+// one wins (sort -V orders it last).
 const wsStandalone = fake('Wolfram Research/WolframScript/wolframscript.exe');
 
 const work = path.join(tmp, 'work dir', 'Grüße');
@@ -157,7 +158,8 @@ test('--help prints the whole header and no code', () => {
 
 // Regression: printf ' [%s]' with no arguments still prints " []", so
 // no arguments and one empty argument looked the same.
-test('--dry-run tells no arguments apart from one empty argument', () => {
+test('--dry-run tells no arguments apart from one empty argument',
+  { skip: !hasWslpath && 'wslpath not available' }, () => {
   const none = winrun(['--dry-run', 'echo']);
   const empty = winrun(['--dry-run', 'echo', '']);
   assert.strictEqual(none.status, 0, none.stderr);
@@ -257,6 +259,13 @@ test('path translation', { skip: !hasWslpath && 'wslpath not available' }, async
     const r = winrun(['--dry-run', ...inv.args], { cwd: inv.cwd });
     assert.strictEqual(r.status, 0, r.stderr);
     assert.ok(r.stdout.endsWith(`args: [-file] [${wp(path.join(work, name))}]\n`), r.stdout);
+  });
+
+  await t.test('Windows-shaped arguments pass through unchanged', () => {
+    const win = ['C:\\x', 'C:/wr-no-such/y.txt', '\\\\server\\share\\x', '//server/share/x'];
+    const r = winrun(['--dry-run', 'wolframscript', ...win]);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(r.stdout.endsWith(`args: ${win.map((a) => `[${a}]`).join(' ')}\n`), r.stdout);
   });
 
   // Documented behaviour: -C only sets the working directory. A relative
