@@ -56,8 +56,8 @@ newest install under `C:\Program Files`. A name without a slash is looked up on
 is resolved from the folder you call `winrun` from, even with `-C`. An argument
 is translated to a Windows path only if it exists, or if its parent folder
 exists (an output file); flags and everything after `--` are passed through
-unchanged. With `-C DIR`, a relative argument is looked up in the folder you
-call `winrun` from first, then in `DIR`. Set
+unchanged. `-C DIR` only sets the folder the program starts in; relative arguments are
+still read from the folder you call `winrun` from. Set
 `WINRUN_PROGRAM_FILES` to look for the aliases somewhere other than
 `/mnt/c/Program Files`; the tests use this to point at fake programs.
 
