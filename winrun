@@ -201,7 +201,7 @@ _translate_at() {
 translate() {
     REPLY="$1"
     case "$1" in
-      -*) ;;                                   # never touch a flag
+      ''|-*) ;;                                # never touch a flag or an empty arg
       /*) _translate_at "" "$1" ;;
       *)
         if [ "$PWD" = "$ORIG" ]; then

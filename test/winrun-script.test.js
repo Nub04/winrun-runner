@@ -50,7 +50,7 @@ const ENV = {
 };
 // opts.env may replace PATH or point WINRUN_PROGRAM_FILES at another
 // folder, but only one inside tmp: if the variable were ever unset the
-// aliases would resolve to the real C:\\Program Files.
+// aliases would resolve to the real C:\Program Files.
 function winrun(args, opts = {}) {
   const env = { ...ENV, ...(opts.env || {}) };
   assert.ok(env.WINRUN_PROGRAM_FILES && env.WINRUN_PROGRAM_FILES.startsWith(tmp + path.sep),
@@ -80,8 +80,8 @@ test('usage errors are reported, not bash "unbound variable"', () => {
   assert.doesNotMatch(noProg.stderr + noDir.stderr, /unbound variable/);
 });
 
-// A bare name found by `command -v` may be a builtin with no path; it
-// must not be turned into "$PWD/name".
+// A bare name found on PATH is passed to exec as given; it must not be
+// turned into "$PWD/name".
 test('a program found on PATH or as a builtin is used as found', () => {
   const r = winrun(['--dry-run', 'echo', 'x']);
   assert.strictEqual(r.status, 0, r.stderr);
@@ -223,6 +223,15 @@ test('path translation', { skip: !hasWslpath && 'wslpath not available' }, async
   await t.test('a bare name that does not exist is not treated as an output path', () => {
     const r = winrun(['--dry-run', '-C', 'sub', 'wolframscript', 'fresh.txt']);
     assert.ok(r.stdout.includes('[fresh.txt]'), r.stdout);
+  });
+
+  // The caller-first lookup must not turn '' into the caller's folder.
+  await t.test('an empty argument passes through, with or without -C', () => {
+    for (const pre of [[], ['-C', 'sub']]) {
+      const r = winrun(['--dry-run', ...pre, 'wolframscript', '', 'x']);
+      assert.strictEqual(r.status, 0, r.stderr);
+      assert.ok(r.stdout.includes('args: [] [x]\n'), r.stdout);
+    }
   });
 
   await t.test('-C to a missing directory fails cleanly', () => {
