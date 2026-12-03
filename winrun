@@ -173,8 +173,10 @@ fi
 ORIG="$PWD"
 # A relative DIR is anchored with ./ so that cd neither searches CDPATH
 # nor reads "-" as $OLDPWD; both send it elsewhere and print to stdout.
+# An empty DIR names no folder at all. It is refused here, because the
+# ./ anchor would turn it into "./" and quietly keep the caller's folder.
 case "$CWD" in /*) CDTO="$CWD" ;; *) CDTO="./$CWD" ;; esac
-if ! cd -- "$CDTO" 2>/dev/null; then
+if [ -z "$CWD" ] || ! cd -- "$CDTO" 2>/dev/null; then
     echo "winrun: cannot enter working directory '$CWD'" >&2
     exit 1
 fi

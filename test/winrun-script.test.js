@@ -85,6 +85,15 @@ test('usage errors are reported, not bash "unbound variable"', () => {
   assert.doesNotMatch(noProg.stderr + noDir.stderr, /unbound variable/);
 });
 
+// Regression: anchoring a relative DIR with ./ turned an empty -C into
+// "./", so the program quietly started in the caller's folder.
+test('-C with an empty directory fails instead of running in the caller\'s folder', () => {
+  const r = winrun(['--dry-run', '-C', '', 'wolframscript']);
+  assert.strictEqual(r.status, 1, r.stdout);
+  assert.match(r.stderr, /cannot enter working directory ''/);
+  assert.strictEqual(r.stdout, '', 'nothing may be printed or run');
+});
+
 // A bare name found on PATH is passed to exec as given; it must not be
 // turned into "$PWD/name".
 test('a program found on PATH or as a builtin is used as found', () => {
