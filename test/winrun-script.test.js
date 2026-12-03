@@ -151,6 +151,16 @@ test('--help prints the whole header and no code', () => {
   assert.doesNotMatch(r.stdout, /set -uo/);
 });
 
+// Regression: printf ' [%s]' with no arguments still prints " []", so
+// no arguments and one empty argument looked the same.
+test('--dry-run tells no arguments apart from one empty argument', () => {
+  const none = winrun(['--dry-run', 'echo']);
+  const empty = winrun(['--dry-run', 'echo', '']);
+  assert.strictEqual(none.status, 0, none.stderr);
+  assert.ok(none.stdout.endsWith('\nargs:\n'), none.stdout);
+  assert.ok(empty.stdout.endsWith('\nargs: []\n'), empty.stdout);
+});
+
 test('unknown program exits 127', () => {
   const r = winrun(['no-such-program-xyz']);
   assert.strictEqual(r.status, 127);

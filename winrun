@@ -241,7 +241,10 @@ fi
 
 if [ "$DRY" -eq 1 ]; then
     printf 'cwd: %s\nexe: %s\n' "$WINCWD" "$EXE"
-    printf 'args:'; printf ' [%s]' "${ARGS[@]+"${ARGS[@]}"}"; printf '\n'
+    # printf repeats its format at least once, so guard the empty case.
+    printf 'args:'
+    if [ ${#ARGS[@]} -gt 0 ]; then printf ' [%s]' "${ARGS[@]}"; fi
+    printf '\n'
     exit 0
 fi
 
