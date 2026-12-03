@@ -2,7 +2,7 @@
   "name": "winrun-runner",
   "displayName": "winrun: run MATLAB / Wolfram files from WSL",
   "description": "Runs the active .m or .wl file in the Windows MATLAB or Wolfram install from a WSL-remote window, translating paths. Does not replace the MathWorks language server; see README.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "local",
   "license": "SEE LICENSE IN README.md",
   "engines": { "vscode": "^1.75.0" },
@@ -10,10 +10,13 @@
   "extensionKind": ["workspace"],
   "activationEvents": [
     "onLanguage:matlab",
-    "onLanguage:wolfram",
-    "workspaceContains:**/tools/winrun"
+    "onLanguage:wolfram"
   ],
   "main": "./extension.js",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "package": "vsce package --no-dependencies"
+  },
   "contributes": {
     "commands": [
       {
@@ -54,7 +57,7 @@
         "winrun.path": {
           "type": "string",
           "default": "",
-          "markdownDescription": "Path to the `winrun` script. Empty means search the workspace folders for `tools/winrun`."
+          "markdownDescription": "Path to the `winrun` script. Empty means: look for `tools/winrun` in the folders above the file, then in the workspace folders, then use the copy bundled with this extension."
         },
         "winrun.matlabPrelude": {
           "type": "string",

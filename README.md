@@ -1,0 +1,76 @@
+# winrun-runner
+
+A small VS Code extension for a WSL-remote window. It runs the active `.m`
+file in the Windows MATLAB install, or the active `.wl` file in Windows
+`wolframscript`, and shows the output in a `winrun` output channel.
+
+It does this through `winrun`, a bash script that starts a Windows program
+from WSL and translates its path arguments and working directory to Windows
+form (`\\wsl.localhost\...`). A copy of the script ships with the extension.
+
+## What it does not do
+
+It does not replace the MathWorks language server. That server needs a MATLAB
+that shares the Linux filesystem: it waits for a handshake file in Linux
+`/tmp`, and a Windows MATLAB writes it to `C:\tmp` instead. Only a Linux MATLAB
+inside WSL fixes that. Keep the MathWorks extension for highlighting and
+snippets, and set `"MATLAB.matlabConnectionTiming": "never"` so it stops
+trying to connect.
+
+## Commands
+
+| Command | Default key | What it does |
+| --- | --- | --- |
+| `winrun: Run Active File in Windows MATLAB / Wolfram` | `Ctrl+Alt+R` | Saves the file, then runs it. `.m` goes to MATLAB, `.wl` to wolframscript. |
+| `winrun: Run Active File In... (pick tool)` | | Same, but you pick the program. Use it for a `.m` that is a Mathematica package. |
+| `winrun: Show Diagnostics` | | Shows which `winrun` is used and what `winrun --list` finds on this machine. |
+
+MATLAB runs `matlab -batch "rehash; run('<file>.m');"` in the file's folder.
+wolframscript runs `wolframscript -file <file>.wl` in the file's folder. If
+you start a run while the same file is still running, the extension asks
+before starting a second copy.
+
+## Settings
+
+- `winrun.path`: path to the `winrun` script. When empty, the extension looks
+  for `tools/winrun` in the folders above the file, then in each workspace
+  folder (and `<folder>/pachner_rl/tools/winrun`), then uses the copy bundled
+  with the extension. A path that is set but does not exist is reported as
+  "not found"; there is no silent fallback.
+- `winrun.matlabPrelude`: statements run before the file, `rehash;` by
+  default. Windows cannot watch a `\\wsl.localhost` folder for changes, so
+  without it MATLAB may run a cached copy of a file you just edited.
+
+## The winrun script
+
+```
+winrun [-C DIR] PROGRAM [ARGS...]
+winrun --list
+winrun --dry-run matlab -batch "run('x.m')"
+```
+
+`PROGRAM` is an alias (`matlab`, `wolframscript`, `mathematica`,
+`wolframkernel`), a path to an `.exe`, or a name on `PATH`. Aliases pick the
+newest install under `C:\Program Files`. An argument is translated to a Windows
+path only if it exists, or if its parent folder exists (an output file); flags
+and everything after `--` are passed through unchanged. Set
+`WINRUN_PROGRAM_FILES` to look for the aliases somewhere other than
+`/mnt/c/Program Files`; the tests use this to point at fake programs.
+
+The script is a copy of `tools/winrun` from the pachner-cert repository at
+commit fbcec3c, with the fixes listed in the git log of this repository.
+
+## Development
+
+```
+npm test                                   # node --test, no dependencies
+npx @vscode/vsce package --no-dependencies # builds the .vsix
+```
+
+The tests never start MATLAB or Wolfram. Script tests run `winrun` against a
+tree of fake `.exe` scripts, and extension tests drive `extension.js` through a
+mock `vscode` module with a fake `winrun`.
+
+## Licence
+
+No licence has been chosen for this extension yet.

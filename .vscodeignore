@@ -1,0 +1,5 @@
+test/**
+.gitattributes
+.gitignore
+*.vsix
+node_modules/**
