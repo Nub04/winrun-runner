@@ -54,9 +54,14 @@ winrun --dry-run matlab -batch "run('x.m')"
 newest install under `C:\Program Files`. A name without a slash is looked up on
 `PATH` only, never in the current folder; a relative path such as `./tool.exe`
 is resolved from the folder you call `winrun` from, even with `-C`. An argument
-is translated to a Windows path only if it exists, or if its parent folder
-exists (an output file); flags and everything after `--` are passed through
-unchanged. `-C DIR` only sets the folder the program starts in; relative arguments are
+is translated to a Windows path if it exists, or if it is a new file in a
+folder that exists (an output file). An argument that starts with one `/` is
+also translated when it looks like a path: its name has a `.` in it, it ends
+with `/`, or it has more than one part, as in `/newfile.txt`, `/newdir/` or
+`/a/b`. A single word after a `/`, such as `/c`, `/S`, `/?` or `/batch`, is
+taken for a Windows switch and passed through unchanged, unless a file or
+folder by that name exists. Flags starting with `-`, paths starting with `//`
+and everything after `--` are also passed through unchanged. `-C DIR` only sets the folder the program starts in; relative arguments are
 still read from the folder you call `winrun` from. Set
 `WINRUN_PROGRAM_FILES` to look for the aliases somewhere other than
 `/mnt/c/Program Files`; the tests use this to point at fake programs.
