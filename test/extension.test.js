@@ -22,10 +22,11 @@ const fakeWinrun = path.join(tmp, 'bin', 'fake-winrun');
 fs.mkdirSync(path.dirname(fakeWinrun), { recursive: true });
 fs.writeFileSync(fakeWinrun, `#!/usr/bin/env bash
 if [ "$1" = --list ]; then sleep 0.4; echo "  matlab         FAKE-MATLAB"; exit 0; fi
+d=$(cat "$PWD/.sleep" 2>/dev/null)
 printf 'cwd=%s\\n' "$PWD"
 for a in "$@"; do printf '<%s>\\n' "$a"; done
 printf 'Gr\\xc3'; sleep 0.1; printf '\\xbc\\xc3\\x9fe\\n'
-[ -f "$PWD/.sleep" ] && sleep 1
+[ -n "$d" ] && sleep "$d"
 [ -f "$PWD/.fail" ] && exit 3
 exit 0
 `, { mode: 0o755 });
@@ -100,7 +101,7 @@ test('a launch failure is reported once', async (t) => {
 // started a second MATLAB.
 test('a second run of a file that is still running asks first', async (t) => {
   const { dir, m } = project('busy');
-  fs.writeFileSync(path.join(dir, '.sleep'), '');
+  fs.writeFileSync(path.join(dir, '.sleep'), '1');
   const { state } = setup(t, { file: m });
   await state.commands['winrun.runActiveFile']();
   await state.commands['winrun.runActiveFile']();      // dismissed
@@ -114,6 +115,27 @@ test('a second run of a file that is still running asks first', async (t) => {
   assert.strictEqual(starts(), 2);
   assert.strictEqual(state.warnings.length, 1);
   await waitFor(() => (text(state).match(/exit 0 after/g) || []).length === 2);
+});
+
+test('after "Run again", the guard holds until the last run ends', async (t) => {
+  const { dir, m } = project('overlap');
+  const sleep = path.join(dir, '.sleep');
+  const { state } = setup(t, { file: m });
+  const starts = () => (text(state).match(/^\$ cd /gm) || []).length;
+  const done = () => (text(state).match(/exit 0 after/g) || []).length;
+  fs.writeFileSync(sleep, '0.2');
+  await state.commands['winrun.runActiveFile']();
+  await waitFor(() => text(state).includes('cwd='));  // first run read .sleep
+  fs.writeFileSync(sleep, '2');
+  state.warningAnswer = 'Run again';
+  await state.commands['winrun.runActiveFile']();
+  assert.strictEqual(starts(), 2);
+  await waitFor(() => done() === 1);             // the short one ended
+  state.warningAnswer = undefined;
+  await state.commands['winrun.runActiveFile']();
+  assert.strictEqual(state.warnings.length, 2, 'second run still going: must ask');
+  assert.strictEqual(starts(), 2);
+  await waitFor(() => done() === 2);
 });
 
 // Regression: diagnostics used spawnSync, which froze the extension

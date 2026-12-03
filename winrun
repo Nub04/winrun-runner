@@ -133,7 +133,12 @@ PROG="$1"; shift
 if resolve_alias "$PROG"; then
     EXE="$REPLY"
 elif [ -e "$PROG" ]; then
-    EXE="$PROG"
+    # The program is started after the cd below, so a relative path to
+    # it is pinned to the directory it was found from.
+    case "$PROG" in
+      /*) EXE="$PROG" ;;
+      *) EXE="$PWD/$PROG" ;;
+    esac
 elif EXE=$(command -v "$PROG" 2>/dev/null); then
     :
 else
@@ -142,13 +147,6 @@ else
     echo "winrun: run 'winrun --list' to see what resolves on this machine." >&2
     exit 127
 fi
-
-# The program is started after the cd below, so a relative path to it
-# must be pinned to the directory it was found from.
-case "$EXE" in
-  /*) ;;
-  *) EXE="$PWD/$EXE" ;;
-esac
 
 # -------------------------------------------------------- path translation
 # Translate an argument only when it really denotes a path. Two cases

@@ -162,10 +162,15 @@ function activate(context) {
     }));
   refreshStatus();
 
-  // Files with a run in progress. A second Ctrl+Alt+R on the same file
+  // Runs in progress, per file. A second Ctrl+Alt+R on the same file
   // would otherwise start a second MATLAB, which costs a gigabyte or
   // more of memory and races the first one on the same outputs.
-  const running = new Set();
+  const running = new Map();
+  const runStarted = (f) => running.set(f, (running.get(f) || 0) + 1);
+  const runEnded = (f) => {
+    const n = (running.get(f) || 0) - 1;
+    if (n > 0) running.set(f, n); else running.delete(f);
+  };
 
   async function run(toolOverride) {
     const ed = vscode.window.activeTextEditor;
@@ -214,19 +219,19 @@ function activate(context) {
     const started = Date.now();
     const cmd = winrunCommand(winrun, args);
     const child = cp.spawn(cmd.file, cmd.args, { cwd });
-    running.add(filePath);
+    runStarted(filePath);
     let launchFailed = false;
     pipeOutput(child, (s) => out.append(s));
     child.on('error', (e) => {
       // 'close' still follows; it must not report a second failure.
+      if (!launchFailed) runEnded(filePath);
       launchFailed = true;
-      running.delete(filePath);
       out.appendLine(`winrun: failed to launch: ${e.message}`);
       vscode.window.showErrorMessage(`winrun: ${e.message}`);
     });
     child.on('close', (code, signal) => {
-      running.delete(filePath);
       if (launchFailed) return;
+      runEnded(filePath);
       const secs = ((Date.now() - started) / 1000).toFixed(1);
       const bad = describeExit(code, signal);
       out.appendLine('-'.repeat(60));

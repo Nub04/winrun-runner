@@ -57,14 +57,15 @@ and everything after `--` are passed through unchanged. Set
 `WINRUN_PROGRAM_FILES` to look for the aliases somewhere other than
 `/mnt/c/Program Files`; the tests use this to point at fake programs.
 
-The script is a copy of `tools/winrun` from the pachner-cert repository at
-commit fbcec3c, with the fixes listed in the git log of this repository.
+The script started as a copy of `tools/winrun` from the pachner-cert
+repository (recorded as commit fbcec3c). It has since been changed here; see
+the git log for what and why.
 
 ## Development
 
 ```
-npm test                                   # node --test, no dependencies
-npx @vscode/vsce package --no-dependencies # builds the .vsix
+npm test          # node --test, no dependencies
+npm run package   # npx @vscode/vsce package --no-dependencies
 ```
 
 The tests never start MATLAB or Wolfram. Script tests run `winrun` against a

@@ -75,6 +75,14 @@ test('usage errors are reported, not bash "unbound variable"', () => {
   assert.doesNotMatch(noProg.stderr + noDir.stderr, /unbound variable/);
 });
 
+// A bare name found by `command -v` may be a builtin with no path; it
+// must not be turned into "$PWD/name".
+test('a program found on PATH or as a builtin is used as found', () => {
+  const r = winrun(['--dry-run', 'echo', 'x']);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.ok(r.stdout.includes('exe: echo\n'), r.stdout);
+});
+
 test('unknown program exits 127', () => {
   const r = winrun(['no-such-program-xyz']);
   assert.strictEqual(r.status, 127);
@@ -126,6 +134,9 @@ test('path translation', { skip: !hasWslpath && 'wslpath not available' }, async
   });
 
   await t.test('a real run execs the fake in DIR with translated args', () => {
+    // Fail safe: only run for real if the alias resolves into the fake tree.
+    const dry = winrun(['--dry-run', 'wolframscript']);
+    assert.ok(dry.stdout.includes(`exe: ${PF}/`), 'alias escaped the fake tree: ' + dry.stdout);
     const r = winrun(['wolframscript', '-file', 'a b.wl']);
     assert.strictEqual(r.status, 0, r.stderr);
     assert.ok(r.stdout.includes('fake:wolframscript.exe'), r.stdout);

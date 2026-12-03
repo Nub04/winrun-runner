@@ -15,7 +15,7 @@
   "main": "./extension.js",
   "scripts": {
     "test": "node --test test/*.test.js",
-    "package": "vsce package --no-dependencies"
+    "package": "npx @vscode/vsce package --no-dependencies"
   },
   "contributes": {
     "commands": [
