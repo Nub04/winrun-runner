@@ -54,35 +54,42 @@ set -uo pipefail
 # right there on disk. Filtering first means no command ever sees a
 # path that does not exist.
 _find_newest() {
-    local best="" c
+    local c found=()
     for c in "$@"; do
-        [ -e "$c" ] || continue                  # unmatched glob stays literal
-        if [ -z "$best" ]; then
-            best="$c"
-        else
-            best=$(printf '%s\n%s\n' "$best" "$c" | sort -V | tail -1)
-        fi
+        [ -e "$c" ] && found+=("$c")            # unmatched glob stays literal
     done
-    [ -n "$best" ] || return 1
-    printf '%s' "$best"
+    case ${#found[@]} in
+      0) return 1 ;;
+      1) REPLY="${found[0]}" ;;
+      *) REPLY=$(printf '%s\n' "${found[@]}" | sort -V | tail -1) ;;
+    esac
 }
 
+# Windows "Program Files" as seen from WSL. Overridable so the test suite
+# can point the aliases at a tree of fake executables instead of a real
+# MATLAB or Wolfram install.
+PF="${WINRUN_PROGRAM_FILES:-/mnt/c/Program Files}"
+
+# Sets REPLY to the executable for alias $1; returns 1 if none is found.
+# Results come back in REPLY rather than on stdout so callers need no
+# $(...) subshell, which is a fork per call.
 resolve_alias() {
+    REPLY=""
     case "$1" in
       matlab)
-        _find_newest "/mnt/c/Program Files/MATLAB/"*"/bin/matlab.exe" ;;
+        _find_newest "$PF/MATLAB/"*"/bin/matlab.exe" ;;
       wolframscript|wolfram|math)
         _find_newest \
-          "/mnt/c/Program Files/Wolfram Research/Wolfram/"*"/wolframscript.exe" \
-          "/mnt/c/Program Files/Wolfram Research/WolframScript/wolframscript.exe" ;;
+          "$PF/Wolfram Research/Wolfram/"*"/wolframscript.exe" \
+          "$PF/Wolfram Research/WolframScript/wolframscript.exe" ;;
       mathematica|notebook)
         # 14.x renamed the notebook front end; Mathematica.exe is gone.
         _find_newest \
-          "/mnt/c/Program Files/Wolfram Research/Wolfram/"*"/WolframNB.exe" \
-          "/mnt/c/Program Files/Wolfram Research/Mathematica/"*"/Mathematica.exe" ;;
+          "$PF/Wolfram Research/Wolfram/"*"/WolframNB.exe" \
+          "$PF/Wolfram Research/Mathematica/"*"/Mathematica.exe" ;;
       wolframkernel)
         _find_newest \
-          "/mnt/c/Program Files/Wolfram Research/Wolfram/"*"/WolframKernel.exe" ;;
+          "$PF/Wolfram Research/Wolfram/"*"/WolframKernel.exe" ;;
       *) return 1 ;;
     esac
 }
@@ -101,24 +108,30 @@ while [ $# -gt 0 ]; do
     case "$1" in
       --list)
         for a in $KNOWN_ALIASES; do
-            if p=$(resolve_alias "$a"); then
-                printf '  %-14s %s\n' "$a" "$p"
+            if resolve_alias "$a"; then
+                printf '  %-14s %s\n' "$a" "$REPLY"
             else
                 printf '  %-14s (not found)\n' "$a"
             fi
         done
         exit 0 ;;
       --dry-run) DRY=1; shift ;;
-      -C) CWD="$2"; shift 2 ;;
+      -C)
+        if [ $# -lt 2 ]; then echo "winrun: -C needs a directory" >&2; exit 2; fi
+        CWD="$2"; shift 2 ;;
       -h|--help) sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
       *) break ;;
     esac
 done
 
+if [ $# -eq 0 ]; then
+    echo "winrun: no PROGRAM given. Try 'winrun --help'." >&2
+    exit 2
+fi
 PROG="$1"; shift
 
-if EXE=$(resolve_alias "$PROG"); then
-    :
+if resolve_alias "$PROG"; then
+    EXE="$REPLY"
 elif [ -e "$PROG" ]; then
     EXE="$PROG"
 elif EXE=$(command -v "$PROG" 2>/dev/null); then
@@ -129,6 +142,13 @@ else
     echo "winrun: run 'winrun --list' to see what resolves on this machine." >&2
     exit 127
 fi
+
+# The program is started after the cd below, so a relative path to it
+# must be pinned to the directory it was found from.
+case "$EXE" in
+  /*) ;;
+  *) EXE="$PWD/$EXE" ;;
+esac
 
 # -------------------------------------------------------- path translation
 # Translate an argument only when it really denotes a path. Two cases
@@ -141,25 +161,34 @@ fi
 # Everything else is passed through byte for byte. A blanket "contains a
 # slash" rule would mangle `-batch`, a regexp, or a MATLAB expression
 # like run('a/b.m'), so the test is existence, not shape.
+#
+# Relative arguments are resolved against the working directory the
+# program will run in (-C DIR), so the script changes there first.
+# translate() leaves its result in REPLY, again to avoid a subshell per
+# argument.
+if ! cd -- "$CWD" 2>/dev/null; then
+    echo "winrun: cannot enter working directory '$CWD'" >&2
+    exit 1
+fi
+
 translate() {
     local a="$1"
+    REPLY="$a"
     case "$a" in
-      -*) printf '%s' "$a"; return ;;          # never touch a flag
+      -*) return ;;                            # never touch a flag
     esac
     if [ -e "$a" ]; then
-        wslpath -w "$a" 2>/dev/null || printf '%s' "$a"
+        REPLY=$(wslpath -w "$a" 2>/dev/null) || REPLY="$a"
         return
     fi
     case "$a" in
       */*)
         local d; d=$(dirname -- "$a")
         if [ -d "$d" ]; then
-            local wd; wd=$(wslpath -w "$d" 2>/dev/null) || { printf '%s' "$a"; return; }
-            printf '%s\\%s' "${wd%\\}" "$(basename -- "$a")"
-            return
+            local wd; wd=$(wslpath -w "$d" 2>/dev/null) || return
+            REPLY="${wd%\\}\\$(basename -- "$a")"
         fi ;;
     esac
-    printf '%s' "$a"
 }
 
 ARGS=()
@@ -167,7 +196,8 @@ PASSTHROUGH=0
 for a in "$@"; do
     if [ "$PASSTHROUGH" -eq 1 ]; then ARGS+=("$a"); continue; fi
     if [ "$a" = "--" ]; then PASSTHROUGH=1; continue; fi
-    ARGS+=("$(translate "$a")")
+    translate "$a"
+    ARGS+=("$REPLY")
 done
 
 # ------------------------------------------------------------------- run
@@ -177,7 +207,7 @@ done
 # programs that cache file contents by mtime may serve a stale copy of a
 # file you just edited. MATLAB warns about exactly this. Tasks that
 # re-read a script each run are unaffected.
-if ! WINCWD=$(wslpath -w "$CWD" 2>/dev/null); then
+if ! WINCWD=$(wslpath -w . 2>/dev/null); then
     echo "winrun: cannot translate working directory '$CWD'" >&2
     exit 1
 fi
@@ -188,5 +218,4 @@ if [ "$DRY" -eq 1 ]; then
     exit 0
 fi
 
-cd "$CWD" || exit 1
 exec "$EXE" ${ARGS[@]+"${ARGS[@]}"}
