@@ -83,6 +83,24 @@ test('findWinrun', async (t) => {
   // tools/winrun, the extension found nothing and every run failed.
   await t.test('falls back to the bundled copy outside any checkout', () =>
     assert.strictEqual(ext.findWinrun(elsewhere, [], '', bundled), bundled));
+  // Regression: existsSync is true for a folder, so a folder called
+  // tools/winrun was returned, and every run failed with EACCES.
+  await t.test('a folder named tools/winrun is skipped', () => {
+    const dirRepo = path.join(tmp, 'dir repo');
+    const deep = path.join(dirRepo, 'src');
+    fs.mkdirSync(path.join(dirRepo, 'tools', 'winrun'), { recursive: true });
+    fs.mkdirSync(deep, { recursive: true });
+    assert.strictEqual(ext.findWinrun(deep, [dirRepo], '', bundled), bundled);
+    assert.strictEqual(
+      ext.findWinrun(deep, [], path.join(dirRepo, 'tools', 'winrun'), bundled), null);
+  });
+  await t.test('workspace roots with spaces are searched', () => {
+    const spaced = path.join(tmp, 'my work space');
+    const w = path.join(spaced, 'tools', 'winrun');
+    fs.mkdirSync(path.dirname(w), { recursive: true });
+    fs.writeFileSync(w, '#!/bin/sh\n');
+    assert.strictEqual(ext.findWinrun(elsewhere, [spaced], '', bundled), w);
+  });
   await t.test('a bundled path that is missing is not returned', () =>
     assert.strictEqual(
       ext.findWinrun(elsewhere, [], '', path.join(tmp, 'nope')), null));

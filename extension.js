@@ -59,28 +59,33 @@ function buildInvocation(tool, filePath, opts) {
   throw new Error(`winrun: no runner for tool ${JSON.stringify(tool)}`);
 }
 
+// existsSync is also true for a folder, which cannot be run.
+function isFile(p) {
+  try { return fs.statSync(p).isFile(); } catch (_) { return false; }
+}
+
 // Find tools/winrun by walking up from the file, then the workspace
 // roots, then the copy bundled with the extension. Walking up first
 // means a file inside a nested checkout uses that checkout's winrun.
 function findWinrun(startDir, roots, configured, bundled) {
-  if (configured) return fs.existsSync(configured) ? configured : null;
+  if (configured) return isFile(configured) ? configured : null;
   const tried = [];
   let dir = startDir;
   for (let i = 0; i < 40 && dir; i++) {
     const cand = path.join(dir, 'tools', 'winrun');
     tried.push(cand);
-    if (fs.existsSync(cand)) return cand;
+    if (isFile(cand)) return cand;
     const up = path.dirname(dir);
     if (up === dir) break;
     dir = up;
   }
   for (const r of roots || []) {
     const cand = path.join(r, 'pachner_rl', 'tools', 'winrun');
-    if (fs.existsSync(cand)) return cand;
+    if (isFile(cand)) return cand;
     const cand2 = path.join(r, 'tools', 'winrun');
-    if (fs.existsSync(cand2)) return cand2;
+    if (isFile(cand2)) return cand2;
   }
-  if (bundled && fs.existsSync(bundled)) return bundled;
+  if (bundled && isFile(bundled)) return bundled;
   return null;
 }
 
