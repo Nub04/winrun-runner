@@ -158,7 +158,8 @@ fi
 #
 #   * the argument exists on disk;
 #   * the argument names a file that does not exist yet, but whose
-#     PARENT directory does -- an output path.
+#     PARENT directory does -- an output path. The parent / does not
+#     count, so Windows switches such as /c or /S pass through.
 #
 # Everything else is passed through byte for byte. A blanket "contains a
 # slash" rule would mangle `-batch`, a regexp, or a MATLAB expression
@@ -187,6 +188,9 @@ _translate_at() {
     case "$2" in                               # shape of the argument, not of $p
       */*)
         local d; d=$(dirname -- "$p")
+        # A new file directly under / is not a believable output path,
+        # but /c, /S and /? are common Windows switches: leave them.
+        case "$d" in /|//) return 1 ;; esac
         if [ -d "$d" ]; then
             local wd; wd=$(wslpath -w "$d" 2>/dev/null) || return 1
             REPLY="${wd%\\}\\$(basename -- "$2")"

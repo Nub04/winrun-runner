@@ -186,6 +186,18 @@ test('path translation', { skip: !hasWslpath && 'wslpath not available' }, async
     assert.ok(r.stdout.includes('[sub/inner.wl]'), 'after -- nothing is translated');
   });
 
+  // Regression: a Windows-style switch such as /c or /S was taken for an
+  // output path, because its parent "/" exists, and became
+  // \\wsl.localhost\<distro>\c. A new file directly under / is not a
+  // plausible output path; one in a real folder still is.
+  await t.test('Windows-style /switches are not taken for output paths', () => {
+    const sw = ['/wr-no-such-c', '/WR-NO-SUCH-S', '/wr-no-such=C:\\x', '/?'];
+    const r = winrun(['--dry-run', 'wolframscript', ...sw, '/tmp/wr-no-such.txt']);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(r.stdout.includes(`args: ${sw.map((s) => `[${s}]`).join(' ')} `), r.stdout);
+    assert.ok(r.stdout.includes(`[${wp('/tmp')}\\wr-no-such.txt]`), r.stdout);
+  });
+
   // Documented behaviour: -C only sets the working directory. A relative
   // argument that exists only inside DIR is not looked up there.
   await t.test('-C DIR does not resolve relative arguments against DIR', () => {
