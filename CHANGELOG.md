@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3
+
+- The publisher is now `Nub-04` instead of `local`, so the Extensions view shows it under that name. This changes the extension id from `local.winrun-runner` to `Nub-04.winrun-runner`, so VS Code treats it as a new extension: install 0.1.3, then uninstall the old `local` copy. Settings are kept, since they are stored under `winrun.*`, not under the id.
+
 ## 0.1.2
 
 - Windows switches such as `/c`, `/S`, `/?`, `/batch`, `/out:hello.exe` and `/p:Version=1.2.3` are passed through as typed instead of being turned into `\\wsl.localhost\...` paths. A path at the root such as `/newfile.txt`, `/newdir/` or `/a/b` is still translated.
