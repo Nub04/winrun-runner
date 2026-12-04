@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4
+
+- The publisher is now `Nub04`, matching the GitHub account, so the extension id is `Nub04.winrun-runner`. Install 0.1.4, then uninstall any older copy listed under `local` or `Nub-04`. Settings under `winrun.*` are kept.
+
 ## 0.1.3
 
 - The publisher is now `Nub-04` instead of `local`, so the Extensions view shows it under that name. This changes the extension id from `local.winrun-runner` to `Nub-04.winrun-runner`, so VS Code treats it as a new extension: install 0.1.3, then uninstall the old `local` copy. Settings are kept, since they are stored under `winrun.*`, not under the id.
