@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.5
+
+- The extension's details page links to its GitHub repository and issue tracker.
+
 ## 0.1.4
 
 - The publisher is now `Nub04`, matching the GitHub account, so the extension id is `Nub04.winrun-runner`. Install 0.1.4, then uninstall any older copy listed under `local` or `Nub-04`. Settings under `winrun.*` are kept.
