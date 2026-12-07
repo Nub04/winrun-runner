@@ -588,8 +588,8 @@ function header(r, runs) {
       `after first use ${kb(h.afterFirstUse)}, after deactivate and idle ${kb(h.afterClose)} ` +
       `(activations still reachable: ${h.activations})`,
     r.notes.heldWhileRunning.length
-      ? 'deactivated with a run still going: activations reachable until the run ends: ' +
-        `${[...new Set(r.notes.heldWhileRunning)].join(', ')} (then 0)` : '',
+      ? 'deactivated with a run still going: activations reachable while the run went on: ' +
+        `${[...new Set(r.notes.heldWhileRunning)].join(', ')}` : '',
     `a byte measure grows above ${BYTES_PER_ROUND_LIMIT} B per round (least squares over ` +
       'the second half); a count grows if any round ends above its first round',
   ].filter(Boolean).join('\n');
@@ -652,15 +652,19 @@ async function main(argv) {
   if (at >= 0) {
     const n = Number(argv[at + 1]);
     if (!(n >= 1)) throw new Error('soak: --repeat needs a number');
-    const { execFileSync } = require('node:child_process');
+    const { spawnSync } = require('node:child_process');
     const runs = [];
     for (let i = 0; i < n; i++) {
       process.stderr.write(`soak: run ${i + 1} of ${n}\n`);
-      const json = execFileSync(process.execPath,
+      const one = spawnSync(process.execPath,
         ['--expose-gc', __filename, '--json', '--rounds', String(rounds),
           ...(empty ? ['--empty'] : [])],
         { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
-      runs.push(JSON.parse(json));
+      // 1 means a measure grew: the run still printed its numbers.
+      if (one.status !== 0 && one.status !== 1) {
+        throw new Error(`soak: run ${i + 1} failed (${one.error || `exit ${one.status}`})`);
+      }
+      runs.push(JSON.parse(one.stdout));
     }
     printMedians(runs);
     return runs.some(anyGrows) ? 1 : 0;
