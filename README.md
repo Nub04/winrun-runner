@@ -59,9 +59,11 @@ Trust the folder to use it.
 Both settings have machine scope. In a WSL window VS Code reads them only
 from the remote settings, not from your local user settings.
 
-- `winrun.path`: path to a `winrun` script to run instead of the bundled copy.
-  Empty by default, which means the bundled copy. A path that is set but is
-  not a file is reported as "not found"; there is no silent fallback.
+- `winrun.path`: absolute path to a `winrun` script to run instead of the
+  bundled copy. Empty by default, which means the bundled copy. A path that is
+  set but is not absolute, or is not a file, is reported as "not found"; there
+  is no silent fallback. A relative path is refused because it would be
+  checked from one folder and started from the file's folder.
 - `winrun.matlabPrelude`: statements run before the file, `rehash;` by
   default. Windows cannot watch a `\\wsl.localhost` folder for changes, so
   without it MATLAB may run a cached copy of a file you just edited.

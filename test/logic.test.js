@@ -118,6 +118,17 @@ test('findWinrun', async (t) => {
   // winrun was returned, and every run failed with EACCES.
   await t.test('winrun.path that is a folder -> null', () =>
     assert.strictEqual(ext.findWinrun(folder, bundled), null));
+  // A relative path was checked against the extension host's folder but
+  // run from the file's folder, so it could name two different files.
+  await t.test('a relative winrun.path -> null, even when it exists from here', (st) => {
+    const here = process.cwd();
+    process.chdir(tmp);
+    st.after(() => process.chdir(here));
+    const rel = path.join('my tools', 'winrun');
+    assert.ok(fs.statSync(rel).isFile(), 'precondition: the relative path exists from here');
+    assert.strictEqual(ext.findWinrun(rel, bundled), null);
+    assert.strictEqual(ext.findWinrun(`.${path.sep}${rel}`, bundled), null);
+  });
   await t.test('empty winrun.path -> the bundled copy', () =>
     assert.strictEqual(ext.findWinrun('', bundled), bundled));
   await t.test('a bundled path that is missing is not returned', () =>

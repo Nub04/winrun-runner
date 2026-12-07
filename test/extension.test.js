@@ -248,6 +248,39 @@ test('Show Diagnostics names the bundled copy, not a nearby tools/winrun', async
   for (const mk of markers) assert.ok(!fs.existsSync(mk), `planted script ran: ${mk}`);
 });
 
+// A relative winrun.path was checked from the extension host's folder but
+// spawned from the file's folder, so a copy inside the workspace could run,
+// and Run and Show Diagnostics could run different files.
+test('a relative winrun.path is refused, so no copy in the workspace runs',
+  { skip: notOnWindows }, async (t) => {
+    const rel = path.join('rel', 'winrun');
+    const hostDir = path.join(tmp, 'relpath-host');
+    const hostCopy = path.join(hostDir, rel);
+    fs.mkdirSync(path.dirname(hostCopy), { recursive: true });
+    fs.copyFileSync(fakeWinrun, hostCopy);
+    fs.chmodSync(hostCopy, 0o755);
+    const fileDir = path.join(tmp, 'relpath-ws', 'src');
+    const planted = path.join(fileDir, rel);
+    fs.mkdirSync(path.dirname(planted), { recursive: true });
+    fs.writeFileSync(planted, '#!/usr/bin/env bash\n: > "$PWD/planted.ran"\necho PLANTED-RAN\n',
+      { mode: 0o755 });
+    const m = demoFile(fileDir);
+    const here = process.cwd();
+    process.chdir(hostDir);
+    t.after(() => process.chdir(here));
+    const { state } = setup(t, { file: m, config: { path: rel }, extensionPath: fakeExt });
+    assert.strictEqual(state.status.text, '$(warning) winrun: not found');
+    await state.commands['winrun.runActiveFile']();
+    await state.commands['winrun.diagnostics']();
+    await new Promise((r) => setTimeout(r, 300));
+    assert.ok(!fs.existsSync(path.join(fileDir, 'planted.ran')), 'the copy in the workspace ran');
+    assert.ok(!text(state).includes('PLANTED-RAN'), text(state));
+    assert.ok(!text(state).includes('$ cd '), 'a run was started: ' + text(state));
+    assert.ok(text(state).includes('winrun      : NOT FOUND\n'), text(state));
+    assert.strictEqual(state.errors.length, 1, JSON.stringify(state.errors));
+    assert.match(state.errors[0], /could not find winrun\. Check "winrun\.path"/);
+  });
+
 test('changing winrun.path refreshes the status bar', { skip: notOnWindows }, (t) => {
   const { m } = project('cfg');
   const { state } = setup(t, { file: m, extensionPath: path.join(tmp, 'no-ext') });

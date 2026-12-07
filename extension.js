@@ -97,9 +97,13 @@ function isFile(p) {
 // so a folder you open cannot choose the program that runs; winrun.path
 // is machine-scoped in package.json, so a workspace cannot set it either.
 // A winrun.path that is not a file gives null rather than the bundled
-// copy, so a wrong path is reported instead of quietly replaced.
+// copy, so a wrong path is reported instead of quietly replaced. So does
+// a relative one: it would be checked from the extension host's folder
+// but started from the file's folder, which could be a different file.
 function findWinrun(configured, bundled) {
-  if (configured) return isFile(configured) ? configured : null;
+  if (configured) {
+    return path.isAbsolute(configured) && isFile(configured) ? configured : null;
+  }
   return bundled && isFile(bundled) ? bundled : null;
 }
 

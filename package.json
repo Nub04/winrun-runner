@@ -73,7 +73,7 @@
           "type": "string",
           "default": "",
           "scope": "machine",
-          "markdownDescription": "Path to a `winrun` script to run instead of the copy bundled with this extension. Empty means the bundled copy. Set it in user settings, or in a WSL window in the remote settings. Workspace settings cannot set it, so a folder you open cannot choose the program that runs."
+          "markdownDescription": "Absolute path to a `winrun` script to run instead of the copy bundled with this extension. Empty means the bundled copy. A relative path is not used. Set it in user settings, or in a WSL window in the remote settings. Workspace settings cannot set it, so a folder you open cannot choose the program that runs."
         },
         "winrun.matlabPrelude": {
           "type": "string",
