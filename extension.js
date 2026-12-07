@@ -48,9 +48,10 @@ function pickTool(filePath) {
 // is a letter followed by letters, digits and underscores, is passed on.
 // The same rule keeps out a double quote, which would reach the Windows
 // command line as it is, and a newline, which would split the -batch
-// statement. The .m is required because run('NAME.m') names a .m file:
-// for a file called notes it would run notes.m, a different file.
-const MATLAB_FILE = /^[A-Za-z][A-Za-z0-9_]*\.m$/i;
+// statement. A lowercase .m is required because run('NAME.m') names that
+// file exactly: for a file called notes it would run notes.m, and for x.M
+// it would name x.m, which a Linux folder can hold as a separate file.
+const MATLAB_FILE = /^[A-Za-z][A-Za-z0-9_]*\.m$/;
 
 // Why the file cannot be run safely in `tool`, or null when it can.
 function nameProblem(tool, filePath) {
@@ -58,8 +59,9 @@ function nameProblem(tool, filePath) {
   const base = path.basename(filePath);
   if (MATLAB_FILE.test(base)) return null;
   return `winrun: ${JSON.stringify(base)} was not run. MATLAB runs a script by its name, ` +
-    'so the file must be named like name.m, where the name starts with a letter ' +
-    'and holds only letters, digits and underscores. Rename the file to run it.';
+    'so the file must be named like name.m, with a lowercase .m, where the name ' +
+    'starts with a letter and holds only letters, digits and underscores. ' +
+    'Rename the file to run it.';
 }
 
 function buildInvocation(tool, filePath, opts) {
@@ -73,7 +75,7 @@ function buildInvocation(tool, filePath, opts) {
     // still there because MATLAB's path cache can go stale on a UNC
     // path (Windows cannot watch \\wsl.localhost for changes).
     const prelude = (o.matlabPrelude || '').trim();
-    const stem = base.replace(/\.m$/i, '');
+    const stem = base.replace(/\.m$/, '');
     const expr = `${prelude ? prelude + ' ' : ''}run('${stem}.m');`;
     return { cwd, args: ['matlab', '-batch', expr] };
   }

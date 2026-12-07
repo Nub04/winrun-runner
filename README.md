@@ -37,8 +37,9 @@ A `.m` file is run only when its name is a letter followed by letters, digits
 and underscores, such as `fig_2.m`. For any other name the extension says why
 and runs nothing. MATLAB's `run` puts the script's name, unescaped, into
 statements it evaluates, so a quote in a file name could otherwise become
-code. A file that does not end in `.m` is not run in MATLAB either, since
-`run('<name>.m')` would run a different file.
+code. A file that does not end in a lowercase `.m` is not run in MATLAB
+either, since `run('<name>.m')` would name a different file: a Linux folder
+can hold `x.M` and `x.m` as two files.
 
 ## Which winrun runs
 

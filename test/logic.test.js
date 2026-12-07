@@ -62,6 +62,9 @@ test('file names that need care', async (t) => {
     // Run In... matlab on a file that is not .m: run('notes.m') would run
     // a different file from the one on screen.
     'notes', 'x.wl', 'demo.txt',
+    // run('x.m') for a file x.M names x.m, which a Linux folder can hold
+    // as a separate file.
+    'x.M', 'DEMO.M',
   ];
   for (const name of refusedForMatlab) {
     await t.test(`matlab refuses ${JSON.stringify(name)}`, () => {
@@ -74,7 +77,7 @@ test('file names that need care', async (t) => {
     });
   }
   await t.test('matlab takes a letter, then letters, digits and underscores', () => {
-    for (const name of ['demo.m', 'Demo_2.m', 'x.M', 'a1_b2_c3.m']) {
+    for (const name of ['demo.m', 'Demo_2.m', 'X.m', 'a1_b2_c3.m']) {
       assert.strictEqual(ext.nameProblem('matlab', `/w/${name}`), null, name);
       const stem = name.slice(0, -2);
       assert.deepStrictEqual(ext.buildInvocation('matlab', `/w/${name}`, {}).args,
