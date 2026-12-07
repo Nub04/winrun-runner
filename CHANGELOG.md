@@ -3,6 +3,11 @@
 ## 0.1.6
 
 - In a plain Windows VS Code window (not connected to WSL), winrun now says it runs from a WSL window: the status bar shows "winrun: needs WSL" and a run explains how to open the folder in WSL. Before, a run there failed with a bare `spawn ...\winrun ENOENT`, because Windows has no bash to run the winrun script. Found in a Windows Sandbox test.
+- The extension runs only the `winrun` script it ships with, or the one `winrun.path` names. It no longer looks for a `tools/winrun` above the file or in a workspace folder, so a folder you open cannot choose the program that runs on Run or on Show Diagnostics.
+- `winrun.path` and `winrun.matlabPrelude` have machine scope, so workspace and folder settings cannot set them. In a WSL window VS Code reads them only from the remote settings: if you set either one in your local user settings, set it again in the remote settings.
+- A `.m` file is run only when its name is a letter followed by letters, digits and underscores. For any other name winrun says why and runs nothing. MATLAB's `run` puts the script's name, unescaped, into statements it evaluates, so a quote in a file name could have become code.
+- A `.wl` file whose name starts with `-` now reaches wolframscript as one Windows path. Before, it was passed as a bare `-name.wl`, which wolframscript could read as an option.
+- package.json states that the extension is off in Restricted Mode. This was already the default.
 
 ## 0.1.5
 

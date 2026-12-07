@@ -28,17 +28,39 @@ trying to connect.
 | `winrun: Show Diagnostics` | | Shows which `winrun` is used and what `winrun --list` finds on this machine. |
 
 MATLAB runs `matlab -batch "rehash; run('<file>.m');"` in the file's folder.
-wolframscript runs `wolframscript -file <file>.wl` in the file's folder. If
-you start a run while the same file is still running, the extension asks
-before starting a second copy.
+wolframscript runs `wolframscript -file ./<file>.wl` in the file's folder, and
+`winrun` turns `./<file>.wl` into one `\\wsl.localhost\...` path. If you
+start a run while the same file is still running, the extension asks before
+starting a second copy.
+
+A `.m` file is run only when its name is a letter followed by letters, digits
+and underscores, such as `fig_2.m`. For any other name the extension says why
+and runs nothing. MATLAB's `run` puts the script's name, unescaped, into
+statements it evaluates, so a quote in a file name could otherwise become
+code. MATLAB cannot run a script with such a name anyway.
+
+## Which winrun runs
+
+The extension runs only the `winrun` script it ships with, unless `winrun.path`
+is set in your user settings or, in a WSL window, in the remote settings. It
+does not look for a `winrun` in the folder you open, and workspace or folder
+settings cannot set `winrun.path` or `winrun.matlabPrelude`. The reason: Run
+and Show Diagnostics (the status bar item) both start `winrun`, so a folder
+that could pick the script, or add statements to every MATLAB run, could make
+the extension run a program you did not choose. Versions before 0.1.6 used a
+`tools/winrun` found above the file or in a workspace folder.
+
+The extension is off in Restricted Mode, because running a file runs its code.
+Trust the folder to use it.
 
 ## Settings
 
-- `winrun.path`: path to the `winrun` script. When empty, the extension looks
-  for `tools/winrun` in the folders above the file, then in each workspace
-  folder (and `<folder>/pachner_rl/tools/winrun`), then uses the copy bundled
-  with the extension. A path that is set but does not exist is reported as
-  "not found"; there is no silent fallback.
+Both settings have machine scope. In a WSL window VS Code reads them only
+from the remote settings, not from your local user settings.
+
+- `winrun.path`: path to a `winrun` script to run instead of the bundled copy.
+  Empty by default, which means the bundled copy. A path that is set but is
+  not a file is reported as "not found"; there is no silent fallback.
 - `winrun.matlabPrelude`: statements run before the file, `rehash;` by
   default. Windows cannot watch a `\\wsl.localhost` folder for changes, so
   without it MATLAB may run a cached copy of a file you just edited.
@@ -70,9 +92,8 @@ still read from the folder you call `winrun` from. Set
 `WINRUN_PROGRAM_FILES` to look for the aliases somewhere other than
 `/mnt/c/Program Files`; the tests use this to point at fake programs.
 
-The script started as a copy of `tools/winrun` from the pachner-cert
-repository (recorded as commit fbcec3c). It has since been changed here; see
-the git log for what and why.
+The script was first written for another project and has since been changed
+here; see the git log for what and why.
 
 ## Development
 
