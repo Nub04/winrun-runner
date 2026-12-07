@@ -78,10 +78,12 @@ async function waitFor(pred, ms = 5000) {
 const text = (state) => state.output.join('');
 const finished = (state) => /(exit 0|exited \d+|killed by \w+) after/.test(text(state));
 
+// The folder name has a quote, a space and a non-ASCII letter; the file
+// name is one MATLAB can run (see 'file names that need care').
 function project(name) {
-  const dir = path.join(tmp, name, 'my figs é');
+  const dir = path.join(tmp, name, "it's my figs é");
   fs.mkdirSync(dir, { recursive: true });
-  const m = path.join(dir, "decay it's.m");
+  const m = path.join(dir, 'demo.m');
   fs.writeFileSync(m, 'disp(1)\n');
   return { dir, m };
 }
@@ -94,7 +96,7 @@ test('run passes cwd and args through and decodes UTF-8 output', async (t) => {
   const out = text(state);
   assert.ok(out.includes(`cwd=${dir}\n`), out);
   assert.ok(out.includes('<matlab>\n<-batch>\n'), out);
-  assert.ok(out.includes("<rehash; run('decay it''s.m');>"), out);
+  assert.ok(out.includes("<rehash; run('demo.m');>"), out);
   assert.ok(out.includes('Grüße\n'), 'multi-byte output split across writes: ' + out);
   assert.ok(!out.includes('�'));
   assert.deepStrictEqual(state.errors, []);
@@ -310,6 +312,48 @@ test('activation does no work for files it cannot run', (t) => {
   const { state } = setup(t, { file: p });
   assert.strictEqual(state.status.visible, false);
 });
+
+// File names with a double quote, a newline, a single quote or a leading -,
+// through the fake winrun. The files are made inside each test: Windows
+// does not allow " or a newline in a file name.
+test('a MATLAB file whose name MATLAB cannot take is refused, and nothing starts',
+  { skip: notOnWindows }, async (t) => {
+    let i = 0;
+    for (const name of ['a"b.m', 'a\nb.m', "it's.m", '-dash.m']) {
+      await t.test(JSON.stringify(name), async (st) => {
+        const dir = path.join(tmp, 'names-m', String(i++));
+        fs.mkdirSync(dir, { recursive: true });
+        const f = path.join(dir, name);
+        fs.writeFileSync(f, 'disp(1)\n');
+        const { state } = setup(st, { file: f });
+        await state.commands['winrun.runActiveFile']();
+        await new Promise((r) => setTimeout(r, 300));
+        assert.strictEqual(state.errors.length, 1, JSON.stringify(state.errors));
+        assert.match(state.errors[0], /^winrun: .* was not run\. MATLAB runs a script by its name/);
+        assert.ok(state.errors[0].includes(JSON.stringify(name)), state.errors[0]);
+        assert.strictEqual(text(state), '', 'nothing was started');
+      });
+    }
+  });
+
+test('wolframscript gets ./NAME for names with quotes, a newline or a leading -',
+  { skip: notOnWindows }, async (t) => {
+    let i = 0;
+    for (const name of ['a"b.wl', 'a\nb.wl', "it's.wl", '-dash.wl']) {
+      await t.test(JSON.stringify(name), async (st) => {
+        const dir = path.join(tmp, 'names-wl', String(i++));
+        fs.mkdirSync(dir, { recursive: true });
+        const f = path.join(dir, name);
+        fs.writeFileSync(f, 'Print[1]\n');
+        const { state } = setup(st, { file: f });
+        await state.commands['winrun.runActiveFile']();
+        await waitFor(() => finished(state));
+        const out = text(state);
+        assert.ok(out.includes(`cwd=${dir}\n<wolframscript>\n<-file>\n<./${name}>\n`), out);
+        assert.deepStrictEqual(state.errors, []);
+      });
+    }
+  });
 
 // A plain Windows window (no WSL) has no bash for the winrun script. Before
 // 0.1.6 a run there failed with a bare "spawn ...\winrun ENOENT".

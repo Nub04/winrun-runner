@@ -40,21 +40,48 @@ function pickTool(filePath) {
   return null;
 }
 
+// MATLAB runs a script by its name. Its run() function (checked in R2026b)
+// puts that name, unescaped, inside a quoted string in a statement it
+// evaluates, and then evaluates the name itself as a statement. Quoting
+// the name in our -batch expression cannot protect that: a file name with
+// a ' in it could end up as code. So only a name MATLAB accepts as a script
+// name is passed on: a letter, then letters, digits and underscores. MATLAB
+// cannot run a script with any other name anyway. The same rule keeps out
+// a double quote, which would reach the Windows command line as it is, and
+// a newline, which would split the -batch statement.
+const MATLAB_NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
+
+// Why the file cannot be run safely in `tool`, or null when it can.
+function nameProblem(tool, filePath) {
+  if (tool !== 'matlab') return null;
+  const base = path.basename(filePath);
+  if (MATLAB_NAME.test(base.replace(/\.m$/i, ''))) return null;
+  return `winrun: ${JSON.stringify(base)} was not run. MATLAB runs a script by its name, ` +
+    'so the file must be named like name.m, where the name starts with a letter ' +
+    'and holds only letters, digits and underscores. Rename the file to run it.';
+}
+
 function buildInvocation(tool, filePath, opts) {
   const o = opts || {};
   const base = path.basename(filePath);
   const cwd = path.dirname(filePath);
   if (tool === 'matlab') {
+    const problem = nameProblem(tool, filePath);
+    if (problem) throw new Error(problem);
     // run() takes the file, so it is re-read each time; the prelude is
     // still there because MATLAB's path cache can go stale on a UNC
     // path (Windows cannot watch \\wsl.localhost for changes).
     const prelude = (o.matlabPrelude || '').trim();
-    const stem = base.replace(/\.m$/i, '').replace(/'/g, "''");
+    const stem = base.replace(/\.m$/i, '');
     const expr = `${prelude ? prelude + ' ' : ''}run('${stem}.m');`;
     return { cwd, args: ['matlab', '-batch', expr] };
   }
   if (tool === 'wolframscript') {
-    return { cwd, args: ['wolframscript', '-file', base] };
+    // ./NAME is an existing path in the working folder, so winrun turns it
+    // into one whole \\wsl.localhost\... path. winrun leaves an argument
+    // that starts with - alone, so a bare name like -x.wl would reach
+    // wolframscript untranslated, where it could be read as an option.
+    return { cwd, args: ['wolframscript', '-file', `./${base}`] };
   }
   throw new Error(`winrun: no runner for tool ${JSON.stringify(tool)}`);
 }
@@ -209,6 +236,11 @@ function activate(context) {
         'Use "winrun: Run Active File In..." to choose a tool.');
       return;
     }
+    const nameBad = nameProblem(tool, filePath);
+    if (nameBad) {
+      vscode.window.showErrorMessage(nameBad);
+      return;
+    }
     const winrun = resolveWinrun();
     if (!winrun) {
       vscode.window.showErrorMessage(
@@ -312,6 +344,6 @@ function deactivate() {}
 module.exports = {
   activate, deactivate,
   // exported for the tests in test/
-  pickTool, buildInvocation, findWinrun, winrunCommand, pipeOutput, hostProblem,
-  describeExit,
+  pickTool, buildInvocation, nameProblem, findWinrun, winrunCommand, pipeOutput,
+  hostProblem, describeExit,
 };

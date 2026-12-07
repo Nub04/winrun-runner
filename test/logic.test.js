@@ -41,17 +41,54 @@ test('buildInvocation', async (t) => {
     const r = ext.buildInvocation('matlab', '/w/a.m', { matlabPrelude: '  ' });
     assert.strictEqual(r.args[2], "run('a.m');");
   });
-  await t.test('matlab: apostrophe in filename is doubled for MATLAB', () => {
-    const r = ext.buildInvocation('matlab', "/w/it's.m", {});
-    assert.ok(r.args[2].includes("run('it''s.m')"), r.args[2]);
-  });
-  await t.test('spaces and non-ASCII stay in one argv entry', () => {
+  await t.test('spaces and non-ASCII stay in one argv entry, as ./NAME', () => {
     const r = ext.buildInvocation('wolframscript', '/w/my dir/Grüße é.wl', {});
     assert.strictEqual(r.cwd, '/w/my dir');
-    assert.deepStrictEqual(r.args, ['wolframscript', '-file', 'Grüße é.wl']);
+    assert.deepStrictEqual(r.args, ['wolframscript', '-file', './Grüße é.wl']);
   });
   await t.test('unknown tool throws rather than guessing', () =>
     assert.throws(() => ext.buildInvocation('octave', '/w/a.m', {}), /no runner/));
+});
+
+// MATLAB's run() puts the script's name into statements it evaluates,
+// without escaping it, so a quote in the name could end up as code. Only
+// names MATLAB accepts as a script name are passed on: a letter, then
+// letters, digits and underscores.
+test('file names that need care', async (t) => {
+  const refusedForMatlab = [
+    'a"b.m', 'a\nb.m', "it's.m", '-dash.m',          // the four the review asked for
+    "x'),disp(1),('.m",                               // a quote that would close which('...')
+    'my file.m', 'a-b.m', '9lives.m', 'a;b.m', 'Grüße.m',
+  ];
+  for (const name of refusedForMatlab) {
+    await t.test(`matlab refuses ${JSON.stringify(name)}`, () => {
+      const f = `/w/${name}`;
+      const why = ext.nameProblem('matlab', f);
+      assert.match(why || '', /^winrun: .* was not run\. MATLAB runs a script by its name/);
+      assert.ok(why.includes(JSON.stringify(name)), why);
+      assert.throws(() => ext.buildInvocation('matlab', f, { matlabPrelude: 'rehash;' }),
+        (e) => e.message === why);
+    });
+  }
+  await t.test('matlab takes a letter, then letters, digits and underscores', () => {
+    for (const name of ['demo.m', 'Demo_2.m', 'x.M', 'a1_b2_c3.m']) {
+      assert.strictEqual(ext.nameProblem('matlab', `/w/${name}`), null, name);
+      const stem = name.slice(0, -2);
+      assert.deepStrictEqual(ext.buildInvocation('matlab', `/w/${name}`, {}).args,
+        ['matlab', '-batch', `run('${stem}.m');`]);
+    }
+  });
+  // winrun translates an existing ./NAME into one whole Windows path, and
+  // never touches an argument that starts with -. So the name always goes
+  // as ./NAME: a name with a leading - would otherwise reach wolframscript
+  // untranslated, where it could be read as an option.
+  for (const name of ['a"b.wl', 'a\nb.wl', "it's.wl", '-dash.wl', '--x.wl']) {
+    await t.test(`wolframscript passes ${JSON.stringify(name)} as ./NAME`, () => {
+      assert.strictEqual(ext.nameProblem('wolframscript', `/w/${name}`), null);
+      assert.deepStrictEqual(ext.buildInvocation('wolframscript', `/w/${name}`, {}),
+        { cwd: '/w', args: ['wolframscript', '-file', `./${name}`] });
+    });
+  }
 });
 
 // findWinrun(configured, bundled): winrun.path when it is set, else the

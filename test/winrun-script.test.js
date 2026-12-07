@@ -315,6 +315,30 @@ test('path translation', { skip: !hasWslpath && 'wslpath not available' }, async
     assert.ok(r.stdout.endsWith(`args: [-file] [${wp(path.join(work, name))}]\n`), r.stdout);
   });
 
+  // The same for a double quote, a newline, a single quote and a leading -.
+  // The extension sends ./NAME, so winrun translates even a name that
+  // starts with -. wslpath turns the characters Windows does not allow in
+  // a file name, such as " and a newline, into private-use characters, so
+  // neither reaches the Windows command line.
+  await t.test('the extension\'s -file ./NAME is one Windows path for awkward names', () => {
+    const { buildInvocation } = require('../extension.js');
+    const dry = winrun(['--dry-run', 'wolframscript']);
+    assert.ok(dry.stdout.includes(`exe: ${PF}/`), 'alias escaped the fake tree: ' + dry.stdout);
+    for (const name of ['q"q.wl', 'nl\nnl.wl', "it's.wl", '-dash.wl']) {
+      fs.writeFileSync(path.join(work, name), '');
+      const inv = buildInvocation('wolframscript', path.join(work, name), {});
+      const want = wp(path.join(work, name));
+      assert.match(want, /^\\\\wsl/);
+      assert.doesNotMatch(want, /["\n]/);
+      const d = winrun(['--dry-run', ...inv.args], { cwd: inv.cwd });
+      assert.strictEqual(d.status, 0, d.stderr);
+      assert.ok(d.stdout.endsWith(`args: [-file] [${want}]\n`), JSON.stringify(d.stdout));
+      const r = winrun(inv.args, { cwd: inv.cwd });
+      assert.strictEqual(r.status, 0, r.stderr);
+      assert.ok(r.stdout.endsWith(`arg:[-file]\narg:[${want}]\n`), JSON.stringify(r.stdout));
+    }
+  });
+
   await t.test('Windows-shaped arguments pass through unchanged', () => {
     const win = ['C:\\x', 'C:/wr-no-such/y.txt', '\\\\server\\share\\x', '//server/share/x'];
     const r = winrun(['--dry-run', 'wolframscript', ...win]);
