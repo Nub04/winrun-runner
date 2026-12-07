@@ -21,6 +21,12 @@
     "onLanguage:matlab",
     "onLanguage:wolfram"
   ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Running a file runs its code in Windows MATLAB or Wolfram, so winrun stays off until you trust the folder."
+    }
+  },
   "main": "./extension.js",
   "scripts": {
     "test": "node --test test/*.test.js",
@@ -66,12 +72,14 @@
         "winrun.path": {
           "type": "string",
           "default": "",
-          "markdownDescription": "Path to the `winrun` script. Empty means: look for `tools/winrun` in the folders above the file, then in the workspace folders, then use the copy bundled with this extension."
+          "scope": "machine",
+          "markdownDescription": "Path to a `winrun` script to run instead of the copy bundled with this extension. Empty means the bundled copy. Set it in user settings, or in a WSL window in the remote settings. Workspace settings cannot set it, so a folder you open cannot choose the program that runs."
         },
         "winrun.matlabPrelude": {
           "type": "string",
           "default": "rehash;",
-          "markdownDescription": "Statements run before the file. Defaults to `rehash;` because Windows cannot register change notifications on a `\\\\wsl.localhost` path, so MATLAB may otherwise serve a cached copy of a file you just edited."
+          "scope": "machine",
+          "markdownDescription": "Statements run before the file. Defaults to `rehash;` because Windows cannot register change notifications on a `\\\\wsl.localhost` path, so MATLAB may otherwise serve a cached copy of a file you just edited. Set it in user settings, or in a WSL window in the remote settings. Workspace settings cannot set it, so a folder you open cannot add statements to every run."
         }
       }
     }

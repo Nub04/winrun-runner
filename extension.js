@@ -15,7 +15,7 @@
 // What this adds over tasks.json is running whatever file is open,
 // rather than a fixed list, with its output in a dedicated channel.
 //
-// All path translation is delegated to tools/winrun so there is one
+// All path translation is delegated to the winrun script so there is one
 // implementation of it rather than two that can drift.
 'use strict';
 
@@ -64,29 +64,15 @@ function isFile(p) {
   try { return fs.statSync(p).isFile(); } catch (_) { return false; }
 }
 
-// Find tools/winrun by walking up from the file, then the workspace
-// roots, then the copy bundled with the extension. Walking up first
-// means a file inside a nested checkout uses that checkout's winrun.
-function findWinrun(startDir, roots, configured, bundled) {
+// The winrun to run: winrun.path when it is set, else the copy bundled
+// with the extension. Nothing in the workspace or near the file is used,
+// so a folder you open cannot choose the program that runs; winrun.path
+// is machine-scoped in package.json, so a workspace cannot set it either.
+// A winrun.path that is not a file gives null rather than the bundled
+// copy, so a wrong path is reported instead of quietly replaced.
+function findWinrun(configured, bundled) {
   if (configured) return isFile(configured) ? configured : null;
-  const tried = [];
-  let dir = startDir;
-  for (let i = 0; i < 40 && dir; i++) {
-    const cand = path.join(dir, 'tools', 'winrun');
-    tried.push(cand);
-    if (isFile(cand)) return cand;
-    const up = path.dirname(dir);
-    if (up === dir) break;
-    dir = up;
-  }
-  for (const r of roots || []) {
-    const cand = path.join(r, 'pachner_rl', 'tools', 'winrun');
-    if (isFile(cand)) return cand;
-    const cand2 = path.join(r, 'tools', 'winrun');
-    if (isFile(cand2)) return cand2;
-  }
-  if (bundled && isFile(bundled)) return bundled;
-  return null;
+  return bundled && isFile(bundled) ? bundled : null;
 }
 
 // How to start winrun. It is a bash script; when the file has lost its
@@ -149,13 +135,9 @@ function activate(context) {
 
   const bundled = path.join(context.extensionPath, 'winrun');
 
-  function resolveWinrun(filePath) {
+  function resolveWinrun() {
     const cfg = vscode.workspace.getConfiguration('winrun');
-    const configured = (cfg.get('path') || '').trim();
-    const roots = (vscode.workspace.workspaceFolders || [])
-      .map((f) => f.uri.fsPath);
-    return findWinrun(
-      filePath ? path.dirname(filePath) : '', roots, configured, bundled);
+    return findWinrun((cfg.get('path') || '').trim(), bundled);
   }
 
   function refreshStatus() {
@@ -171,11 +153,11 @@ function activate(context) {
       status.show();
       return;
     }
-    const wr = resolveWinrun(fp);
+    const wr = resolveWinrun();
     status.text = wr ? `$(play) winrun: ${tool}` : '$(warning) winrun: not found';
     status.tooltip = wr
       ? `Ctrl+Alt+R runs this file in Windows ${tool} via ${wr}`
-      : 'winrun was not found. Set winrun.path in settings.';
+      : 'winrun was not found. Check winrun.path, or clear it to use the bundled copy.';
     status.show();
   }
 
@@ -227,10 +209,11 @@ function activate(context) {
         'Use "winrun: Run Active File In..." to choose a tool.');
       return;
     }
-    const winrun = resolveWinrun(filePath);
+    const winrun = resolveWinrun();
     if (!winrun) {
       vscode.window.showErrorMessage(
-        'winrun: could not find winrun. Set "winrun.path".');
+        'winrun: could not find winrun. Check "winrun.path", ' +
+        'or clear it to use the copy bundled with the extension.');
       return;
     }
     if (running.has(filePath)) {
@@ -290,7 +273,7 @@ function activate(context) {
       const ed = vscode.window.activeTextEditor;
       const fp = ed && ed.document.uri.scheme === 'file'
         ? ed.document.uri.fsPath : null;
-      const winrun = resolveWinrun(fp || '');
+      const winrun = resolveWinrun();
       out.show(true);
       out.appendLine('');
       out.appendLine('=== winrun diagnostics ===');

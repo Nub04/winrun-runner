@@ -31,6 +31,32 @@ printf 'Gr\\xc3'; sleep 0.1; printf '\\xbc\\xc3\\x9fe\\n'
 exit 0
 `, { mode: 0o755 });
 
+// A plain Windows extension host refuses to run winrun (see hostProblem),
+// so the tests of a run in a WSL or Linux window are skipped there.
+const notOnWindows = process.platform === 'win32' &&
+  'a plain Windows window does not run winrun';
+
+// A stand-in for the copy of winrun bundled with the extension, in a
+// folder passed as extensionPath, so no test starts the real script.
+const fakeExt = path.join(tmp, 'fake-ext');
+const fakeBundled = path.join(fakeExt, 'winrun');
+fs.mkdirSync(fakeExt, { recursive: true });
+fs.writeFileSync(fakeBundled, `#!/usr/bin/env bash
+if [ "$1" = --list ]; then echo "  matlab         FAKE-BUNDLED-LIST"; exit 0; fi
+echo "ran=FAKE-BUNDLED"
+exit 0
+`, { mode: 0o755 });
+
+// Puts a tools/winrun in dir that must never run. If it runs, it leaves
+// a marker file next to itself; returns the marker's path.
+function plant(dir) {
+  const p = path.join(dir, 'tools', 'winrun');
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, '#!/usr/bin/env bash\n: > "$0.ran"\necho PLANTED-RAN\n',
+    { mode: 0o755 });
+  return p + '.ran';
+}
+
 function setup(t, { config = {}, folders = [], file, extensionPath = REPO } = {}) {
   const { vscode, state } = makeVscode({
     config: { path: fakeWinrun, matlabPrelude: 'rehash;', ...config }, folders });
@@ -160,6 +186,62 @@ test('with no tools/winrun nearby the bundled copy is used', (t) => {
   assert.strictEqual(state.status.visible, true);
   assert.strictEqual(state.status.text, '$(play) winrun: matlab');
   assert.ok(state.status.tooltip.includes(path.join(REPO, 'winrun')), state.status.tooltip);
+});
+
+// Before 0.1.6 a tools/winrun in a workspace folder, or in any folder above
+// the file, ran in place of the bundled copy, on Run and on Show
+// Diagnostics, so a folder you opened could choose the program that ran.
+function demoFile(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  const m = path.join(dir, 'demo.m');
+  fs.writeFileSync(m, 'disp(1)\n');
+  return m;
+}
+
+async function expectOnlyBundled(t, { file, folders, markers }) {
+  const { state } = setup(t, { file, folders, config: { path: '' }, extensionPath: fakeExt });
+  assert.strictEqual(state.status.text, '$(play) winrun: matlab');
+  assert.ok(state.status.tooltip.includes(fakeBundled), state.status.tooltip);
+  await state.commands['winrun.runActiveFile']();
+  await waitFor(() => finished(state));
+  await state.commands['winrun.diagnostics']();
+  const out = text(state);
+  assert.ok(out.includes('ran=FAKE-BUNDLED\n'), out);
+  assert.ok(out.includes(`winrun      : ${fakeBundled}\n`), out);
+  assert.ok(out.includes('FAKE-BUNDLED-LIST'), out);
+  assert.ok(!out.includes('PLANTED-RAN'), out);
+  for (const mk of markers) assert.ok(!fs.existsSync(mk), `planted script ran: ${mk}`);
+  assert.deepStrictEqual(state.errors, []);
+}
+
+test('a tools/winrun in a workspace folder is not used', { skip: notOnWindows }, async (t) => {
+  const ws = path.join(tmp, 'planted-ws');
+  const markers = [plant(ws)];
+  const m = demoFile(path.join(tmp, 'outside-ws'));
+  await expectOnlyBundled(t, { file: m, folders: [ws], markers });
+});
+
+test('a tools/winrun in a folder above the file is not used', { skip: notOnWindows }, async (t) => {
+  const top = path.join(tmp, 'planted-above');
+  const dir = path.join(top, 'src', 'deep');
+  const markers = [plant(top), plant(path.join(top, 'src')), plant(dir)];
+  const m = demoFile(dir);
+  await expectOnlyBundled(t, { file: m, folders: [], markers });
+});
+
+// The same check through Show Diagnostics alone, which also runs on a
+// plain Windows host: it names the script before it reports the host.
+test('Show Diagnostics names the bundled copy, not a nearby tools/winrun', async (t) => {
+  const top = path.join(tmp, 'planted-diag');
+  const dir = path.join(top, 'src');
+  const markers = [plant(top), plant(dir)];
+  const m = demoFile(dir);
+  const { state } = setup(t, { file: m, folders: [top], config: { path: '' },
+    extensionPath: fakeExt });
+  await state.commands['winrun.diagnostics']();
+  assert.ok(text(state).includes(`winrun      : ${fakeBundled}\n`), text(state));
+  assert.ok(!text(state).includes('PLANTED-RAN'), text(state));
+  for (const mk of markers) assert.ok(!fs.existsSync(mk), `planted script ran: ${mk}`);
 });
 
 test('changing winrun.path refreshes the status bar', (t) => {
