@@ -44,18 +44,19 @@ function pickTool(filePath) {
 // puts that name, unescaped, inside a quoted string in a statement it
 // evaluates, and then evaluates the name itself as a statement. Quoting
 // the name in our -batch expression cannot protect that: a file name with
-// a ' in it could end up as code. So only a name MATLAB accepts as a script
-// name is passed on: a letter, then letters, digits and underscores. MATLAB
-// cannot run a script with any other name anyway. The same rule keeps out
-// a double quote, which would reach the Windows command line as it is, and
-// a newline, which would split the -batch statement.
-const MATLAB_NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
+// a ' in it could end up as code. So only a file named NAME.m, where NAME
+// is a letter followed by letters, digits and underscores, is passed on.
+// The same rule keeps out a double quote, which would reach the Windows
+// command line as it is, and a newline, which would split the -batch
+// statement. The .m is required because run('NAME.m') names a .m file:
+// for a file called notes it would run notes.m, a different file.
+const MATLAB_FILE = /^[A-Za-z][A-Za-z0-9_]*\.m$/i;
 
 // Why the file cannot be run safely in `tool`, or null when it can.
 function nameProblem(tool, filePath) {
   if (tool !== 'matlab') return null;
   const base = path.basename(filePath);
-  if (MATLAB_NAME.test(base.replace(/\.m$/i, ''))) return null;
+  if (MATLAB_FILE.test(base)) return null;
   return `winrun: ${JSON.stringify(base)} was not run. MATLAB runs a script by its name, ` +
     'so the file must be named like name.m, where the name starts with a letter ' +
     'and holds only letters, digits and underscores. Rename the file to run it.';

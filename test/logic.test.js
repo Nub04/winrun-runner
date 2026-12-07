@@ -59,6 +59,9 @@ test('file names that need care', async (t) => {
     'a"b.m', 'a\nb.m', "it's.m", '-dash.m',          // the four the review asked for
     "x'),disp(1),('.m",                               // a quote that would close which('...')
     'my file.m', 'a-b.m', '9lives.m', 'a;b.m', 'Grüße.m',
+    // Run In... matlab on a file that is not .m: run('notes.m') would run
+    // a different file from the one on screen.
+    'notes', 'x.wl', 'demo.txt',
   ];
   for (const name of refusedForMatlab) {
     await t.test(`matlab refuses ${JSON.stringify(name)}`, () => {
