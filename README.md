@@ -105,6 +105,7 @@ here; see the git log for what and why.
 ```
 npm test          # node --test, no dependencies
 npm run package   # npx @vscode/vsce package --no-dependencies
+npm run soak      # memory over a simulated day (Linux or WSL; see Performance)
 ```
 
 The tests never start MATLAB or Wolfram. Script tests run `winrun` against a
@@ -119,6 +120,8 @@ the message a plain Windows window shows is tested there as it is.
 ## Performance
 
 Bitwise operators do not apply to a bash script; the only lever is how many processes one call starts. A measured pass tried cutting them: a here-string in place of the `printf | sort | tail` pipe took the extension path from 6 forks to 4 and `--list` from 8 to 4, and all 59 tests passed. Over 200 interleaved runs on a single-version install the time was 2.93 ms before and 2.85 ms after (medians), which is noise, so the change was reverted. Merging the `wslpath` calls is not possible, since `wslpath` takes one path per call, and `extension.js` loads in about 6 ms, no slower than a module that only loads its imports.
+
+Memory over a day: `npm run soak` loads `extension.js` through the tests' `vscode` stand-in, with a stand-in `winrun` (`test/helpers/soak-winrun`) that never starts a Windows program, and replays 200 rounds of use, then 50 with idle gaps: runs that succeed, fail, are cancelled or are killed, 3 MB of output a round, editor and setting changes, and a deactivate and activate every round. Measured under WSL2 with Node 26.3.1, median of 5 runs, no measure grew. After each round no child process, timer, terminal or task was left, no run was still listed as running, only the current activation's output channel, status item, 2 listeners and 3 commands were registered, no earlier activation was reachable, and no output was kept. The heap rose 370 B per round over rounds 100 to 200, which is V8 compiling code (flat with `node --jitless`). Over the heap before loading, the extension held 59 KB after activation, 196 KB after its first run and 193 KB after deactivate, almost all of it source text and compiled code; under 1 KB is objects. Real VS Code, the Windows programs a run starts and VS Code's own memory are outside what the script sees; they are measured separately in a Windows Sandbox.
 
 ## Licence
 
