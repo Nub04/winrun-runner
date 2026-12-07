@@ -371,6 +371,45 @@ test('a MATLAB file whose name MATLAB cannot take is refused, and nothing starts
     }
   });
 
+// Run Active File In... (pick tool): the picked tool overrides the guess
+// from the extension, and the same name rules apply.
+test('Run In... matlab on a .wl file is refused, and nothing starts', { skip: notOnWindows },
+  async (t) => {
+    const dir = path.join(tmp, 'pick-matlab');
+    fs.mkdirSync(dir, { recursive: true });
+    const f = path.join(dir, 'demo.wl');
+    fs.writeFileSync(f, 'Print[1]\n');
+    const { state } = setup(t, { file: f });
+    state.quickPickAnswer = 'matlab';
+    await state.commands['winrun.runActiveFileIn']();
+    await new Promise((r) => setTimeout(r, 300));
+    assert.strictEqual(state.errors.length, 1, JSON.stringify(state.errors));
+    assert.match(state.errors[0], /^winrun: "demo\.wl" was not run\. MATLAB runs a script by its name/);
+    assert.strictEqual(text(state), '', 'nothing was started');
+  });
+
+test('Run In... wolframscript on a .m file passes ./NAME', { skip: notOnWindows },
+  async (t) => {
+    const { dir, m } = project('pick-wolfram');
+    const { state } = setup(t, { file: m });
+    state.quickPickAnswer = 'wolframscript';
+    await state.commands['winrun.runActiveFileIn']();
+    await waitFor(() => finished(state));
+    assert.ok(text(state).includes(`cwd=${dir}\n<wolframscript>\n<-file>\n<./demo.m>\n`),
+      text(state));
+    assert.deepStrictEqual(state.errors, []);
+  });
+
+test('Run In... with the pick dismissed does nothing', { skip: notOnWindows }, async (t) => {
+  const { m } = project('pick-none');
+  const { state } = setup(t, { file: m });
+  state.quickPickAnswer = undefined;
+  await state.commands['winrun.runActiveFileIn']();
+  await new Promise((r) => setTimeout(r, 300));
+  assert.strictEqual(text(state), '');
+  assert.deepStrictEqual(state.errors, []);
+});
+
 test('the status bar warns about a file name a run would refuse', { skip: notOnWindows },
   async (t) => {
     let i = 0;

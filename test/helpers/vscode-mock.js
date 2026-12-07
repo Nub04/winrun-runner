@@ -10,6 +10,7 @@ function makeVscode({ config = {}, folders = [] } = {}) {
     errors: [],
     warnings: [],
     warningAnswer: undefined,
+    quickPickAnswer: undefined,   // what showQuickPick resolves to
     status: { text: '', tooltip: '', visible: false },
     commands: {},
     editorListeners: [],
@@ -42,7 +43,7 @@ function makeVscode({ config = {}, folders = [] } = {}) {
       showWarningMessage(m) {
         state.warnings.push(m); return Promise.resolve(state.warningAnswer);
       },
-      showQuickPick: () => Promise.resolve(undefined),
+      showQuickPick: () => Promise.resolve(state.quickPickAnswer),
     },
     workspace: {
       getConfiguration: () => ({ get: (k) => state.config[k] }),
