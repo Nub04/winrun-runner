@@ -121,7 +121,10 @@ test('findWinrun', async (t) => {
     assert.strictEqual(ext.findWinrun('', path.join(tmp, 'nope')), null));
 });
 
-test('winrunCommand', async (t) => {
+// Windows has no execute bit to check (X_OK only tests that the file
+// exists) and no bash, and the extension does not start winrun there.
+test('winrunCommand', { skip: process.platform === 'win32' && 'POSIX modes and bash only' },
+  async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'winrun-cmd-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const exe = path.join(tmp, 'exe');

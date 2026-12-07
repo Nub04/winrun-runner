@@ -106,6 +106,11 @@ The tests never start MATLAB or Wolfram. Script tests run `winrun` against a
 tree of fake `.exe` scripts, and extension tests drive `extension.js` through a
 mock `vscode` module with a fake `winrun`.
 
+CI runs `npm test` on Linux, macOS and Windows. Tests that check path
+translation need `wslpath`, so they run only under WSL. On Windows the tests
+that need bash are skipped, since the extension does not start `winrun` there;
+the message a plain Windows window shows is tested there as it is.
+
 ## Performance
 
 Bitwise operators do not apply to a bash script; the only lever is how many processes one call starts. A measured pass tried cutting them: a here-string in place of the `printf | sort | tail` pipe took the extension path from 6 forks to 4 and `--list` from 8 to 4, and all 59 tests passed. Over 200 interleaved runs on a single-version install the time was 2.93 ms before and 2.85 ms after (medians), which is noise, so the change was reverted. Merging the `wslpath` calls is not possible, since `wslpath` takes one path per call, and `extension.js` loads in about 6 ms, no slower than a module that only loads its imports.

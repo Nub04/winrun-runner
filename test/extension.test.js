@@ -15,7 +15,9 @@ const { makeVscode, editorFor, loadExtension } = require('./helpers/vscode-mock.
 const EXT = process.env.WINRUN_EXT || path.join(__dirname, '..', 'extension.js');
 const REPO = path.join(__dirname, '..');
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'winrun-ext-'));
+// realpath: on macOS the temp folder is reached through a symlink, and bash
+// reports the resolved folder in $PWD.
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'winrun-ext-')));
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 const fakeWinrun = path.join(tmp, 'bin', 'fake-winrun');
@@ -88,7 +90,7 @@ function project(name) {
   return { dir, m };
 }
 
-test('run passes cwd and args through and decodes UTF-8 output', async (t) => {
+test('run passes cwd and args through and decodes UTF-8 output', { skip: notOnWindows }, async (t) => {
   const { dir, m } = project('run');
   const { state } = setup(t, { file: m });
   await state.commands['winrun.runActiveFile']();
@@ -102,7 +104,7 @@ test('run passes cwd and args through and decodes UTF-8 output', async (t) => {
   assert.deepStrictEqual(state.errors, []);
 });
 
-test('a non-zero exit is reported once, with the code', async (t) => {
+test('a non-zero exit is reported once, with the code', { skip: notOnWindows }, async (t) => {
   const { dir, m } = project('fail');
   fs.writeFileSync(path.join(dir, '.fail'), '');
   const { state } = setup(t, { file: m });
@@ -115,7 +117,7 @@ test('a non-zero exit is reported once, with the code', async (t) => {
 
 // Regression: a spawn failure fired 'error' and then 'close', so the
 // user got two error popups, the second saying "exited -2".
-test('a launch failure is reported once', async (t) => {
+test('a launch failure is reported once', { skip: notOnWindows }, async (t) => {
   const gone = path.join(tmp, 'deleted-dir', 'x.m');   // dir never created
   const { state } = setup(t, { file: gone });
   await state.commands['winrun.runActiveFile']();
@@ -127,7 +129,7 @@ test('a launch failure is reported once', async (t) => {
 
 // Regression: a second Ctrl+Alt+R while MATLAB was still running
 // started a second MATLAB.
-test('a second run of a file that is still running asks first', async (t) => {
+test('a second run of a file that is still running asks first', { skip: notOnWindows }, async (t) => {
   const { dir, m } = project('busy');
   fs.writeFileSync(path.join(dir, '.sleep'), '1');
   const { state } = setup(t, { file: m });
@@ -145,7 +147,7 @@ test('a second run of a file that is still running asks first', async (t) => {
   await waitFor(() => (text(state).match(/exit 0 after/g) || []).length === 2);
 });
 
-test('after "Run again", the guard holds until the last run ends', async (t) => {
+test('after "Run again", the guard holds until the last run ends', { skip: notOnWindows }, async (t) => {
   const { dir, m } = project('overlap');
   const sleep = path.join(dir, '.sleep');
   const { state } = setup(t, { file: m });
@@ -168,7 +170,7 @@ test('after "Run again", the guard holds until the last run ends', async (t) => 
 
 // Regression: diagnostics used spawnSync, which froze the extension
 // host for as long as `winrun --list` took to glob the Windows drive.
-test('diagnostics does not block the extension host', async (t) => {
+test('diagnostics does not block the extension host', { skip: notOnWindows }, async (t) => {
   const { m } = project('diag');
   const { state } = setup(t, { file: m });
   const t0 = process.hrtime.bigint();
@@ -182,7 +184,7 @@ test('diagnostics does not block the extension host', async (t) => {
 
 // Regression: installed standalone, the extension looked only for
 // tools/winrun near the file, so it never found the script it ships.
-test('with no tools/winrun nearby the bundled copy is used', (t) => {
+test('with winrun.path empty the bundled copy is used', { skip: notOnWindows }, (t) => {
   const { m } = project('standalone');
   const { state } = setup(t, { file: m, config: { path: '' } });
   assert.strictEqual(state.status.visible, true);
@@ -246,7 +248,7 @@ test('Show Diagnostics names the bundled copy, not a nearby tools/winrun', async
   for (const mk of markers) assert.ok(!fs.existsSync(mk), `planted script ran: ${mk}`);
 });
 
-test('changing winrun.path refreshes the status bar', (t) => {
+test('changing winrun.path refreshes the status bar', { skip: notOnWindows }, (t) => {
   const { m } = project('cfg');
   const { state } = setup(t, { file: m, extensionPath: path.join(tmp, 'no-ext') });
   assert.strictEqual(state.status.text, '$(play) winrun: matlab');
@@ -259,7 +261,7 @@ test('changing winrun.path refreshes the status bar', (t) => {
 
 // Regression: the result of save() was ignored, so when the save failed
 // or was cancelled the old copy on disk was run anyway.
-test('a dirty file that fails to save is not run', async (t) => {
+test('a dirty file that fails to save is not run', { skip: notOnWindows }, async (t) => {
   const { m } = project('unsaved');
   const { state } = setup(t, { file: m });
   let saves = 0;
@@ -274,7 +276,7 @@ test('a dirty file that fails to save is not run', async (t) => {
   assert.match(state.errors[0], /not saved/);
 });
 
-test('a dirty file that saves is run', async (t) => {
+test('a dirty file that saves is run', { skip: notOnWindows }, async (t) => {
   const { m } = project('saved');
   const { state } = setup(t, { file: m });
   Object.assign(state.activeTextEditor.document, {
@@ -285,7 +287,7 @@ test('a dirty file that saves is run', async (t) => {
   assert.deepStrictEqual(state.errors, []);
 });
 
-test('an untitled buffer is not run', async (t) => {
+test('an untitled buffer is not run', { skip: notOnWindows }, async (t) => {
   const { state } = setup(t);
   state.activeTextEditor = {
     document: { uri: { scheme: 'untitled', fsPath: 'Untitled-1' }, isDirty: true,
@@ -296,7 +298,7 @@ test('an untitled buffer is not run', async (t) => {
   assert.strictEqual(state.errors.length, 1, JSON.stringify(state.errors));
 });
 
-test('with no winrun anywhere, a run reports it once and starts nothing', async (t) => {
+test('with no winrun anywhere, a run reports it once and starts nothing', { skip: notOnWindows }, async (t) => {
   const { m } = project('nowinrun');
   const { state } = setup(t, { file: m, config: { path: '' },
     extensionPath: path.join(tmp, 'no-ext') });
@@ -356,8 +358,10 @@ test('wolframscript gets ./NAME for names with quotes, a newline or a leading -'
   });
 
 // A plain Windows window (no WSL) has no bash for the winrun script. Before
-// 0.1.6 a run there failed with a bare "spawn ...\winrun ENOENT".
+// 0.1.6 a run there failed with a bare "spawn ...\winrun ENOENT". Elsewhere
+// these tests pretend to be Windows; on a Windows host they run as they are.
 function asWindows(t) {
+  if (process.platform === 'win32') return;
   const real = Object.getOwnPropertyDescriptor(process, 'platform');
   Object.defineProperty(process, 'platform', { value: 'win32' });
   t.after(() => Object.defineProperty(process, 'platform', real));

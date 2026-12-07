@@ -14,7 +14,15 @@ const path = require('node:path');
 const WINRUN = path.join(__dirname, '..', 'winrun');
 const hasWslpath = cp.spawnSync('wslpath', ['-w', '/'], { encoding: 'utf8' }).status === 0;
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'winrun-script-'));
+// winrun is a bash script, and plain Windows has no bash to run it with
+// (the extension does not start it there either), so every test here is
+// skipped on Windows.
+const noBash = process.platform === 'win32' && 'winrun is a bash script';
+const noWslpath = noBash || (!hasWslpath && 'wslpath not available');
+
+// realpath: on macOS the temp folder is reached through a symlink, and bash
+// reports the resolved folder in $PWD.
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'winrun-script-')));
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 const PF = path.join(tmp, 'Program Files');
@@ -63,7 +71,16 @@ function winrun(args, opts = {}) {
     { cwd: opts.cwd || work, env, encoding: 'utf8' });
 }
 
-test('--list resolves each alias to the newest fake, partial globs included', () => {
+// winrun stops before it runs anything when wslpath cannot translate the
+// working folder. Tests that do not check translation put this stand-in
+// first on PATH, so they run the same with or without WSL.
+const stubBin = path.join(tmp, 'stub-wslpath');
+fs.mkdirSync(stubBin, { recursive: true });
+fs.writeFileSync(path.join(stubBin, 'wslpath'), "#!/bin/sh\nprintf 'STUB:%s\\n' \"$2\"\n",
+  { mode: 0o755 });
+const withStub = (env = {}) => ({ ...env, PATH: `${stubBin}:${env.PATH || ENV.PATH}` });
+
+test('--list resolves each alias to the newest fake, partial globs included', { skip: noBash }, () => {
   const r = winrun(['--list']);
   assert.strictEqual(r.status, 0, r.stderr);
   const line = (a) => r.stdout.split('\n').find((l) => l.trim().startsWith(a + ' '));
@@ -75,7 +92,7 @@ test('--list resolves each alias to the newest fake, partial globs included', ()
   assert.ok(!r.stdout.includes(wsStandalone), r.stdout);
 });
 
-test('usage errors are reported, not bash "unbound variable"', () => {
+test('usage errors are reported, not bash "unbound variable"', { skip: noBash }, () => {
   const noProg = winrun(['--dry-run']);
   assert.strictEqual(noProg.status, 2);
   assert.match(noProg.stderr, /no PROGRAM given/);
@@ -87,7 +104,7 @@ test('usage errors are reported, not bash "unbound variable"', () => {
 
 // Regression: anchoring a relative DIR with ./ turned an empty -C into
 // "./", so the program quietly started in the caller's folder.
-test('-C with an empty directory fails instead of running in the caller\'s folder', () => {
+test('-C with an empty directory fails instead of running in the caller\'s folder', { skip: noBash }, () => {
   const r = winrun(['--dry-run', '-C', '', 'wolframscript']);
   assert.strictEqual(r.status, 1, r.stdout);
   assert.match(r.stderr, /cannot enter working directory ''/);
@@ -96,15 +113,15 @@ test('-C with an empty directory fails instead of running in the caller\'s folde
 
 // A bare name found on PATH is passed to exec as given; it must not be
 // turned into "$PWD/name".
-test('a program found on PATH or as a builtin is used as found', () => {
-  const r = winrun(['--dry-run', 'echo', 'x']);
+test('a program found on PATH or as a builtin is used as found', { skip: noBash }, () => {
+  const r = winrun(['--dry-run', 'echo', 'x'], { env: withStub() });
   assert.strictEqual(r.status, 0, r.stderr);
   assert.ok(r.stdout.includes('exe: echo\n'), r.stdout);
 });
 
 // Regression: a bare PROGRAM name was pinned to a same-named entry in
 // the current folder ("$PWD/name") instead of being looked up on PATH.
-test('a bare PROGRAM name is looked up on PATH, never in the current folder', async (t) => {
+test('a bare PROGRAM name is looked up on PATH, never in the current folder', { skip: noBash }, async (t) => {
   const here = path.join(tmp, 'shadow');
   const bin = path.join(tmp, 'shadow-bin');
   fs.mkdirSync(path.join(here, 'echo'), { recursive: true });   // a folder named echo
@@ -117,16 +134,16 @@ test('a bare PROGRAM name is looked up on PATH, never in the current folder', as
   fs.mkdirSync(emptyPF, { recursive: true });
 
   await t.test('a folder with the same name does not hide the PATH program', () => {
-    const dry = winrun(['--dry-run', 'echo', 'hi'], { cwd: here });
+    const dry = winrun(['--dry-run', 'echo', 'hi'], { cwd: here, env: withStub() });
     assert.strictEqual(dry.status, 0, dry.stderr);
     assert.ok(dry.stdout.includes('exe: echo\n'), dry.stdout);
-    const r = winrun(['echo', 'hi'], { cwd: here });
+    const r = winrun(['echo', 'hi'], { cwd: here, env: withStub() });
     assert.strictEqual(r.status, 0, r.stderr);
     assert.strictEqual(r.stdout, 'hi\n');
   });
 
   await t.test('an executable file with the same name does not shadow PATH', () => {
-    const env = { PATH: `${bin}:${ENV.PATH}` };
+    const env = withStub({ PATH: `${bin}:${ENV.PATH}` });
     const dry = winrun(['--dry-run', 'wr-fake-tool'], { cwd: here, env });
     assert.ok(dry.stdout.includes('exe: wr-fake-tool\n'), dry.stdout);
     const r = winrun(['wr-fake-tool'], { cwd: here, env });
@@ -150,7 +167,7 @@ test('a bare PROGRAM name is looked up on PATH, never in the current folder', as
   });
 
   await t.test('a path with a slash still uses the file it names', () => {
-    const r = winrun(['./wr-fake-tool'], { cwd: here });
+    const r = winrun(['./wr-fake-tool'], { cwd: here, env: withStub() });
     assert.strictEqual(r.status, 0, r.stderr);
     assert.strictEqual(r.stdout, 'from-cwd\n');
   });
@@ -158,7 +175,7 @@ test('a bare PROGRAM name is looked up on PATH, never in the current folder', as
 
 // The help text is the header comment, which used to be cut off one
 // line early.
-test('--help prints the whole header and no code', () => {
+test('--help prints the whole header and no code', { skip: noBash }, () => {
   const r = winrun(['--help']);
   assert.strictEqual(r.status, 0, r.stderr);
   assert.match(r.stdout, /already on PATH\.\n$/);
@@ -168,7 +185,7 @@ test('--help prints the whole header and no code', () => {
 // Regression: printf ' [%s]' with no arguments still prints " []", so
 // no arguments and one empty argument looked the same.
 test('--dry-run tells no arguments apart from one empty argument',
-  { skip: !hasWslpath && 'wslpath not available' }, () => {
+  { skip: noWslpath }, () => {
   const none = winrun(['--dry-run', 'echo']);
   const empty = winrun(['--dry-run', 'echo', '']);
   assert.strictEqual(none.status, 0, none.stderr);
@@ -176,7 +193,7 @@ test('--dry-run tells no arguments apart from one empty argument',
   assert.ok(empty.stdout.endsWith('\nargs: []\n'), empty.stdout);
 });
 
-test('--list with nothing installed reports every alias as not found', () => {
+test('--list with nothing installed reports every alias as not found', { skip: noBash }, () => {
   const none = path.join(tmp, 'nothing installed');
   fs.mkdirSync(none, { recursive: true });
   const r = winrun(['--list'], { env: { WINRUN_PROGRAM_FILES: none } });
@@ -188,7 +205,7 @@ test('--list with nothing installed reports every alias as not found', () => {
 
 // A wslpath that always fails stands in for running outside WSL or a
 // broken interop setup. Runs everywhere, wslpath installed or not.
-test('a failing wslpath stops the run before anything starts', () => {
+test('a failing wslpath stops the run before anything starts', { skip: noBash }, () => {
   const bin = path.join(tmp, 'broken-wslpath');
   fs.mkdirSync(bin, { recursive: true });
   fs.writeFileSync(path.join(bin, 'wslpath'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
@@ -201,13 +218,13 @@ test('a failing wslpath stops the run before anything starts', () => {
   }
 });
 
-test('unknown program exits 127', () => {
+test('unknown program exits 127', { skip: noBash }, () => {
   const r = winrun(['no-such-program-xyz']);
   assert.strictEqual(r.status, 127);
   assert.match(r.stderr, /cannot find 'no-such-program-xyz'/);
 });
 
-test('path translation', { skip: !hasWslpath && 'wslpath not available' }, async (t) => {
+test('path translation', { skip: noWslpath }, async (t) => {
   const wp = (p) => cp.spawnSync('wslpath', ['-w', p], { encoding: 'utf8' }).stdout.trim();
 
   await t.test('flags and MATLAB expressions pass through byte for byte', () => {
