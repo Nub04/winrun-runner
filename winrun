@@ -30,7 +30,7 @@
 # USAGE
 #   winrun [-C DIR] PROGRAM [ARGS...]
 #   winrun --list
-#   winrun --dry-run matlab -batch "run('decay_thm51.m')"
+#   winrun --dry-run matlab -batch "run('demo.m')"
 #
 #   -C DIR      run with DIR as the working directory (default: $PWD);
 #               relative ARGS are still read from the calling folder

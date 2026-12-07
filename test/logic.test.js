@@ -14,11 +14,11 @@ const ext = require('../extension.js');
 
 test('pickTool', async (t) => {
   await t.test('.wl -> wolframscript', () =>
-    assert.strictEqual(ext.pickTool('/a/b/decay.wl'), 'wolframscript'));
+    assert.strictEqual(ext.pickTool('/a/b/demo.wl'), 'wolframscript'));
   await t.test('.m -> matlab', () =>
-    assert.strictEqual(ext.pickTool('/a/b/decay.m'), 'matlab'));
+    assert.strictEqual(ext.pickTool('/a/b/demo.m'), 'matlab'));
   await t.test('.M uppercase still matlab', () =>
-    assert.strictEqual(ext.pickTool('/a/b/DECAY.M'), 'matlab'));
+    assert.strictEqual(ext.pickTool('/a/b/DEMO.M'), 'matlab'));
   await t.test('.py and no extension -> null (do not guess)', () => {
     assert.strictEqual(ext.pickTool('/a/b/x.py'), null);
     assert.strictEqual(ext.pickTool('/a/b/Makefile'), null);
@@ -31,11 +31,11 @@ test('pickTool', async (t) => {
 
 test('buildInvocation', async (t) => {
   await t.test('matlab: cwd is the file dir, arg is basename only', () => {
-    const r = ext.buildInvocation('matlab', '/w/figspec/decay_thm51.m',
+    const r = ext.buildInvocation('matlab', '/w/project/demo_run.m',
       { matlabPrelude: 'rehash;' });
-    assert.strictEqual(r.cwd, '/w/figspec');
+    assert.strictEqual(r.cwd, '/w/project');
     assert.deepStrictEqual(r.args,
-      ['matlab', '-batch', "rehash; run('decay_thm51.m');"]);
+      ['matlab', '-batch', "rehash; run('demo_run.m');"]);
   });
   await t.test('matlab: empty prelude leaves no stray space', () => {
     const r = ext.buildInvocation('matlab', '/w/a.m', { matlabPrelude: '  ' });

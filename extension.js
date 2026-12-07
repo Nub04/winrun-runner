@@ -30,9 +30,9 @@ const path = require('path');
 
 // .wl is unambiguous. .m is NOT -- it is both a MATLAB script and a
 // Mathematica package -- and guessing wrong runs a file in the wrong
-// interpreter, which can fail confusingly rather than loudly. In this
-// repo .m means MATLAB, so that is the default, and `Run Active File
-// In...` exists for when it is wrong.
+// interpreter, which can fail confusingly rather than loudly. .m is
+// taken to mean MATLAB, and `Run Active File In...` exists for when
+// that is wrong.
 function pickTool(filePath) {
   const ext = path.extname(String(filePath || '')).toLowerCase();
   if (ext === '.wl') return 'wolframscript';
