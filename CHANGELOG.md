@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.6
+
+- In a plain Windows VS Code window (not connected to WSL), winrun now says it runs from a WSL window: the status bar shows "winrun: needs WSL" and a run explains how to open the folder in WSL. Before, a run there failed with a bare `spawn ...\winrun ENOENT`, because Windows has no bash to run the winrun script. Found in a Windows Sandbox test.
+
 ## 0.1.5
 
 - The extension's details page links to its GitHub repository and issue tracker.

@@ -228,3 +228,41 @@ test('activation does no work for files it cannot run', (t) => {
   const { state } = setup(t, { file: p });
   assert.strictEqual(state.status.visible, false);
 });
+
+// A plain Windows window (no WSL) has no bash for the winrun script. Before
+// 0.1.6 a run there failed with a bare "spawn ...\winrun ENOENT".
+function asWindows(t) {
+  const real = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  t.after(() => Object.defineProperty(process, 'platform', real));
+}
+
+test('in a plain Windows window the status bar says winrun needs WSL', (t) => {
+  asWindows(t);
+  const { m } = project('win-status');
+  const { state } = setup(t, { file: m });
+  assert.strictEqual(state.status.visible, true);
+  assert.strictEqual(state.status.text, '$(warning) winrun: needs WSL');
+  assert.match(state.status.tooltip, /runs from a VS Code window connected to WSL/);
+});
+
+test('in a plain Windows window a run explains WSL and starts nothing', async (t) => {
+  asWindows(t);
+  const { m } = project('win-run');
+  const { state } = setup(t, { file: m });
+  await state.commands['winrun.runActiveFile']();
+  assert.strictEqual(state.errors.length, 1);
+  assert.match(state.errors[0], /^winrun: winrun runs from a VS Code window connected to WSL/);
+  assert.doesNotMatch(state.errors[0], /ENOENT/);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.strictEqual(text(state), '', 'nothing was launched');
+});
+
+test('in a plain Windows window diagnostics name the problem', async (t) => {
+  asWindows(t);
+  const { m } = project('win-diag');
+  const { state } = setup(t, { file: m });
+  await state.commands['winrun.diagnostics']();
+  assert.match(text(state), /host {8}: winrun runs from a VS Code window connected to WSL/);
+  assert.doesNotMatch(text(state), /--- winrun --list ---/);
+});

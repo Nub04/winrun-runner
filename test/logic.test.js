@@ -163,3 +163,10 @@ test('pipeOutput keeps UTF-8 intact across chunk boundaries', async () => {
   const now = await run(false);
   assert.strictEqual(now.text, 'aé\n');
 });
+
+test('hostProblem: only a plain Windows extension host is refused', () => {
+  const { hostProblem } = require('../extension.js');
+  assert.match(hostProblem('win32'), /connected to WSL/);
+  assert.strictEqual(hostProblem('linux'), null);
+  assert.strictEqual(hostProblem('darwin'), null);
+});

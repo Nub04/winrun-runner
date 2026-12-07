@@ -2,7 +2,7 @@
   "name": "winrun-runner",
   "displayName": "winrun: run MATLAB / Wolfram files from WSL",
   "description": "Runs the active .m or .wl file in the Windows MATLAB or Wolfram install from a WSL-remote window, translating paths. Does not replace the MathWorks language server; see README.",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "publisher": "Nub04",
   "author": "Nub04",
   "license": "SEE LICENSE IN README.md",

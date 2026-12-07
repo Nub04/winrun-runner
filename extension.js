@@ -102,6 +102,18 @@ function winrunCommand(winrun, args) {
   }
 }
 
+// Why this extension host cannot run winrun, or null when it can. winrun is
+// a bash script that reaches Windows programs through WSL interop, so it runs
+// in a VS Code window connected to WSL (the extension host is then Linux).
+// A plain Windows window has no bash to run it with.
+function hostProblem(platform) {
+  if (platform === 'win32') {
+    return 'winrun runs from a VS Code window connected to WSL. ' +
+      'Open this folder in WSL (Remote Explorer, or "code ." in a WSL terminal) and run it there.';
+  }
+  return null;
+}
+
 // Wires a child's output into `sink` (a function taking a string).
 // setEncoding makes Node decode through a StringDecoder, so a UTF-8
 // character split across two pipe reads is not turned into U+FFFD.
@@ -152,6 +164,13 @@ function activate(context) {
       ? ed.document.uri.fsPath : null;
     const tool = fp ? pickTool(fp) : null;
     if (!tool) { status.hide(); return; }
+    const problem = hostProblem(process.platform);
+    if (problem) {
+      status.text = '$(warning) winrun: needs WSL';
+      status.tooltip = problem;
+      status.show();
+      return;
+    }
     const wr = resolveWinrun(fp);
     status.text = wr ? `$(play) winrun: ${tool}` : '$(warning) winrun: not found';
     status.tooltip = wr
@@ -178,6 +197,11 @@ function activate(context) {
   };
 
   async function run(toolOverride) {
+    const problem = hostProblem(process.platform);
+    if (problem) {
+      vscode.window.showErrorMessage(`winrun: ${problem}`);
+      return;
+    }
     const ed = vscode.window.activeTextEditor;
     if (!ed || ed.document.uri.scheme !== 'file') {
       vscode.window.showErrorMessage('winrun: no file open in the editor.');
@@ -273,6 +297,11 @@ function activate(context) {
       out.appendLine(`active file : ${fp || '(none)'}`);
       out.appendLine(`tool guess  : ${fp ? pickTool(fp) : '(n/a)'}`);
       out.appendLine(`winrun      : ${winrun || 'NOT FOUND'}`);
+      const problem = hostProblem(process.platform);
+      if (problem) {
+        out.appendLine(`host        : ${problem}`);
+        return undefined;
+      }
       if (!winrun) return undefined;
       // Asynchronous on purpose: --list globs the Windows drive over
       // the WSL file bridge, and a synchronous spawn would freeze every
@@ -300,6 +329,6 @@ function deactivate() {}
 module.exports = {
   activate, deactivate,
   // exported for the tests in test/
-  pickTool, buildInvocation, findWinrun, winrunCommand, pipeOutput,
+  pickTool, buildInvocation, findWinrun, winrunCommand, pipeOutput, hostProblem,
   describeExit,
 };
