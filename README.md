@@ -1,5 +1,7 @@
 # winrun-runner
 
+Source code, releases and issues: [github.com/Nub04/winrun-runner](https://github.com/Nub04/winrun-runner)
+
 A small VS Code extension for a WSL-remote window. It runs the active `.m`
 file in the Windows MATLAB install, or the active `.wl` file in Windows
 `wolframscript`, and shows the output in a `winrun` output channel.

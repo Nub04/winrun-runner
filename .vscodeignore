@@ -3,3 +3,5 @@ test/**
 .gitignore
 *.vsix
 node_modules/**
+.github/**
+SECURITY.md
