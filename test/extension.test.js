@@ -90,6 +90,26 @@ function project(name) {
   return { dir, m };
 }
 
+// VS Code disposes context.subscriptions on deactivate. Everything activate
+// registers must be in there, or it stays registered, and holds the
+// activation's objects, after the extension is deactivated.
+test('deactivating leaves nothing registered', () => {
+  const { vscode, state } = makeVscode({ config: { path: fakeWinrun } });
+  const ext = loadExtension(EXT, vscode);
+  for (let i = 0; i < 3; i++) {
+    const ctx = { subscriptions: [], extensionPath: fakeExt };
+    ext.activate(ctx);
+    assert.deepStrictEqual(state.live,
+      { outputChannels: 1, statusItems: 1, commands: 3, listeners: 2 });
+    ctx.subscriptions.forEach((d) => d.dispose());
+    ext.deactivate();
+    assert.deepStrictEqual(state.live,
+      { outputChannels: 0, statusItems: 0, commands: 0, listeners: 0 });
+    assert.deepStrictEqual(Object.keys(state.commands), []);
+    assert.strictEqual(state.editorListeners.length + state.configListeners.length, 0);
+  }
+});
+
 test('run passes cwd and args through and decodes UTF-8 output', { skip: notOnWindows }, async (t) => {
   const { dir, m } = project('run');
   const { state } = setup(t, { file: m });

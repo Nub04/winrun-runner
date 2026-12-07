@@ -4,9 +4,13 @@
 
 const Module = require('module');
 
-function makeVscode({ config = {}, folders = [] } = {}) {
+// keepOutput: false counts output (outputBytes, and the last 4 KB in
+// outputTail) instead of keeping all of it, for long runs such as the soak.
+function makeVscode({ config = {}, folders = [], keepOutput = true } = {}) {
   const state = {
     output: [],
+    outputBytes: 0,
+    outputTail: '',
     errors: [],
     warnings: [],
     warningAnswer: undefined,
@@ -17,17 +21,44 @@ function makeVscode({ config = {}, folders = [] } = {}) {
     configListeners: [],
     activeTextEditor: null,
     config: { ...config },
+    // What is registered or created and not yet disposed, by kind.
+    live: { outputChannels: 0, statusItems: 0, commands: 0, listeners: 0 },
   };
+  // As in VS Code, a registration holds until its Disposable is disposed.
+  function disposable(kind, undo) {
+    state.live[kind]++;
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      state.live[kind]--;
+      if (undo) undo();
+    };
+  }
+  function listen(list, f) {
+    list.push(f);
+    return {
+      dispose: disposable('listeners', () => {
+        const i = list.indexOf(f);
+        if (i >= 0) list.splice(i, 1);
+      }),
+    };
+  }
+  function write(s) {
+    state.outputBytes += s.length;
+    if (keepOutput) state.output.push(s);
+    else state.outputTail = (state.outputTail + s).slice(-4096);
+  }
   const vscode = {
     StatusBarAlignment: { Left: 1, Right: 2 },
     window: {
       createOutputChannel: () => ({
-        show() {}, dispose() {},
-        append(s) { state.output.push(s); },
-        appendLine(s) { state.output.push(s + '\n'); },
+        show() {}, dispose: disposable('outputChannels'),
+        append(s) { write(s); },
+        appendLine(s) { write(s + '\n'); },
       }),
       createStatusBarItem: () => ({
-        dispose() {},
+        dispose: disposable('statusItems'),
         show() { state.status.visible = true; },
         hide() { state.status.visible = false; },
         set text(v) { state.status.text = v; },
@@ -35,9 +66,7 @@ function makeVscode({ config = {}, folders = [] } = {}) {
         set tooltip(v) { state.status.tooltip = v; },
         get tooltip() { return state.status.tooltip; },
       }),
-      onDidChangeActiveTextEditor(f) {
-        state.editorListeners.push(f); return { dispose() {} };
-      },
+      onDidChangeActiveTextEditor(f) { return listen(state.editorListeners, f); },
       get activeTextEditor() { return state.activeTextEditor; },
       showErrorMessage(m) { state.errors.push(m); return Promise.resolve(); },
       showWarningMessage(m) {
@@ -50,12 +79,17 @@ function makeVscode({ config = {}, folders = [] } = {}) {
       get workspaceFolders() {
         return folders.map((f) => ({ uri: { fsPath: f } }));
       },
-      onDidChangeConfiguration(f) {
-        state.configListeners.push(f); return { dispose() {} };
-      },
+      onDidChangeConfiguration(f) { return listen(state.configListeners, f); },
     },
     commands: {
-      registerCommand(id, f) { state.commands[id] = f; return { dispose() {} }; },
+      registerCommand(id, f) {
+        state.commands[id] = f;
+        return {
+          dispose: disposable('commands', () => {
+            if (state.commands[id] === f) delete state.commands[id];
+          }),
+        };
+      },
     },
   };
   return { vscode, state };
