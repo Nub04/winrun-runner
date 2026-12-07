@@ -187,6 +187,13 @@ function activate(context) {
       status.show();
       return;
     }
+    const nameBad = nameProblem(tool, fp);
+    if (nameBad) {
+      status.text = '$(warning) winrun: rename to run';
+      status.tooltip = nameBad;
+      status.show();
+      return;
+    }
     const wr = resolveWinrun();
     status.text = wr ? `$(play) winrun: ${tool}` : '$(warning) winrun: not found';
     status.tooltip = wr

@@ -371,6 +371,27 @@ test('a MATLAB file whose name MATLAB cannot take is refused, and nothing starts
     }
   });
 
+test('the status bar warns about a file name a run would refuse', { skip: notOnWindows },
+  async (t) => {
+    let i = 0;
+    for (const name of ["it's.m", 'DEMO.M']) {
+      await t.test(name, (st) => {
+        const dir = path.join(tmp, 'names-status', String(i++));
+        fs.mkdirSync(dir, { recursive: true });
+        const f = path.join(dir, name);
+        fs.writeFileSync(f, 'disp(1)\n');
+        const { state, ext } = setup(st, { file: f });
+        assert.strictEqual(state.status.visible, true);
+        assert.strictEqual(state.status.text, '$(warning) winrun: rename to run');
+        assert.strictEqual(state.status.tooltip, ext.nameProblem('matlab', f));
+      });
+    }
+    await t.test('a name MATLAB takes still shows the tool', (st) => {
+      const { state } = setup(st, { file: project('names-status-ok').m });
+      assert.strictEqual(state.status.text, '$(play) winrun: matlab');
+    });
+  });
+
 test('wolframscript gets ./NAME for names with quotes, a newline or a leading -',
   { skip: notOnWindows }, async (t) => {
     let i = 0;
