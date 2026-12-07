@@ -5,6 +5,9 @@
 const test = require('node:test');
 const assert = require('node:assert');
 
+const fs = require('node:fs');
+const path = require('node:path');
+
 const pkg = require('../package.json');
 
 // A setting with "machine" scope is read only from user settings or, in a
@@ -27,4 +30,11 @@ test('the extension declares that it does not run in Restricted Mode', () => {
   assert.strictEqual(u.supported, false);
   assert.strictEqual(typeof u.description, 'string');
   assert.match(u.description, /\S/);
+});
+
+test('the licence is Apache-2.0 and LICENSE holds its text', () => {
+  assert.strictEqual(pkg.license, 'Apache-2.0');
+  const text = fs.readFileSync(path.join(__dirname, '..', 'LICENSE'), 'utf8');
+  assert.match(text, /^\s*Apache License\s+Version 2\.0, January 2004\s/);
+  assert.match(text, /END OF TERMS AND CONDITIONS/);
 });

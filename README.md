@@ -122,4 +122,4 @@ Bitwise operators do not apply to a bash script; the only lever is how many proc
 
 ## Licence
 
-No licence has been chosen for this extension yet.
+This extension is licensed under the Apache License 2.0; see [LICENSE](LICENSE).

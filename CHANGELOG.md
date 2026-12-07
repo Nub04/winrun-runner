@@ -8,6 +8,7 @@
 - A `.m` file is run only when its name is a letter followed by letters, digits and underscores. For any other name, and for a file that does not end in a lowercase `.m` (such as `x.M`, or any file picked with Run Active File In... MATLAB), the status bar shows "winrun: rename to run" with the reason, and a run says why and starts nothing. MATLAB's `run` puts the script's name, unescaped, into statements it evaluates, so a quote in a file name could have become code.
 - A `.wl` file whose name starts with `-` now reaches wolframscript as one Windows path. Before, it was passed as a bare `-name.wl`, which wolframscript could read as an option.
 - package.json states that the extension is off in Restricted Mode. This was already the default.
+- The extension is licensed under the Apache License 2.0 (`LICENSE`).
 
 ## 0.1.5
 
