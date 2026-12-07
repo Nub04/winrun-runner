@@ -30,6 +30,7 @@
   "main": "./extension.js",
   "scripts": {
     "test": "node --test test/*.test.js",
+    "soak": "node --expose-gc scripts/soak.js",
     "package": "npx @vscode/vsce package --no-dependencies"
   },
   "contributes": {

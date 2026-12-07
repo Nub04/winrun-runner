@@ -38,3 +38,11 @@ test('the licence is Apache-2.0 and LICENSE holds its text', () => {
   assert.match(text, /^\s*Apache License\s+Version 2\.0, January 2004\s/);
   assert.match(text, /END OF TERMS AND CONDITIONS/);
 });
+
+// The soak script and its stand-in winrun are for development; the
+// package leaves them out.
+test('the package leaves out the tests and the soak script', () => {
+  const ignore = fs.readFileSync(path.join(__dirname, '..', '.vscodeignore'), 'utf8')
+    .split(/\r?\n/);
+  for (const line of ['test/**', 'scripts/**']) assert.ok(ignore.includes(line), line);
+});
