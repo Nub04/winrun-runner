@@ -185,12 +185,32 @@ test('--help prints the whole header and no code', { skip: noBash }, () => {
 // Regression: printf ' [%s]' with no arguments still prints " []", so
 // no arguments and one empty argument looked the same.
 test('--dry-run tells no arguments apart from one empty argument',
-  { skip: noWslpath }, () => {
-  const none = winrun(['--dry-run', 'echo']);
-  const empty = winrun(['--dry-run', 'echo', '']);
+  { skip: noBash }, () => {
+  const none = winrun(['--dry-run', 'echo'], { env: withStub() });
+  const empty = winrun(['--dry-run', 'echo', ''], { env: withStub() });
   assert.strictEqual(none.status, 0, none.stderr);
   assert.ok(none.stdout.endsWith('\nargs:\n'), none.stdout);
   assert.ok(empty.stdout.endsWith('\nargs: []\n'), empty.stdout);
+});
+
+// The leading-dash case on any host. The stand-in wslpath marks what winrun
+// translates as STUB:<arg>, so this shows that ./-dash.wl, which the
+// extension sends, is translated as a path, while a bare -dash.wl is left
+// alone as a flag (why the extension adds ./).
+test('./-dash.wl is translated as a path; a bare -dash.wl is left alone',
+  { skip: noBash }, () => {
+  const { buildInvocation } = require('../extension.js');
+  const f = path.join(work, '-dash.wl');
+  fs.writeFileSync(f, '');
+  const inv = buildInvocation('wolframscript', f, {});
+  assert.deepStrictEqual(inv.args, ['wolframscript', '-file', './-dash.wl']);
+  const r = winrun(['--dry-run', ...inv.args], { cwd: inv.cwd, env: withStub() });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.ok(r.stdout.endsWith('args: [-file] [STUB:./-dash.wl]\n'), r.stdout);
+  const bare = winrun(['--dry-run', 'wolframscript', '-file', '-dash.wl'],
+    { cwd: inv.cwd, env: withStub() });
+  assert.strictEqual(bare.status, 0, bare.stderr);
+  assert.ok(bare.stdout.endsWith('args: [-file] [-dash.wl]\n'), bare.stdout);
 });
 
 test('--list with nothing installed reports every alias as not found', { skip: noBash }, () => {
