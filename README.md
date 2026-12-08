@@ -103,7 +103,7 @@ here; see the git log for what and why.
 ## Development
 
 ```
-npm test          # node --test, no dependencies
+npm test          # node --test; needs no npm ci
 npm run package   # vsce package --no-dependencies (run npm ci first)
 npm run soak      # memory over a simulated day (Linux or WSL; see Performance)
 ```

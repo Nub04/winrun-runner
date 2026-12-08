@@ -1,5 +1,5 @@
-# Pull requests that move the pinned action commits in .github/workflows
-# to newer releases.
+# Monthly pull requests that move the pinned action commits in .github/workflows,
+# and vsce and its dependencies in package-lock.json, to newer releases.
 version: 2
 updates:
   - package-ecosystem: github-actions
