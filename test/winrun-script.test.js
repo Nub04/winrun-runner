@@ -213,6 +213,47 @@ test('./-dash.wl is translated as a path; a bare -dash.wl is left alone',
   assert.ok(bare.stdout.endsWith('args: [-file] [-dash.wl]\n'), bare.stdout);
 });
 
+// The MATLAB expression the extension sends goes after --, so winrun never
+// takes it for a path. Without --, a file named like the expression, or a
+// folder named like the part of it before a /, turned it into a
+// \\wsl.localhost\... path, which MATLAB cannot parse. The -- itself is
+// not passed on. The stand-in wslpath marks what winrun translates.
+test('the extension\'s MATLAB expression is passed on untranslated', { skip: noBash },
+  async (t) => {
+    const { buildInvocation } = require('../extension.js');
+    const cases = [
+      ['a file named like the expression', 'rehash;',
+        (dir) => fs.writeFileSync(path.join(dir, "rehash; run('fig_2.m');"), '')],
+      ['a prelude with a / and a folder named like the part before it', "addpath('lib/x');",
+        (dir) => fs.mkdirSync(path.join(dir, "addpath('lib"))],
+    ];
+    let i = 0;
+    for (const [label, prelude, plantIn] of cases) {
+      await t.test(label, () => {
+        const dir = path.join(tmp, 'expr', String(i++));
+        fs.mkdirSync(dir, { recursive: true });
+        const f = path.join(dir, 'fig_2.m');
+        fs.writeFileSync(f, 'disp(1)\n');
+        plantIn(dir);
+        const expr = `${prelude} run('fig_2.m');`;
+        const opts = { cwd: dir, env: withStub() };
+        const bare = winrun(['--dry-run', 'matlab', '-batch', expr], opts);
+        assert.match(bare.stdout, /\nargs: \[-batch\] \[STUB:/,
+          'precondition: without -- the expression is translated');
+        const inv = buildInvocation('matlab', f, { matlabPrelude: prelude });
+        assert.strictEqual(inv.cwd, dir);
+        const dry = winrun(['--dry-run', ...inv.args], opts);
+        assert.strictEqual(dry.status, 0, dry.stderr);
+        assert.ok(dry.stdout.includes(`exe: ${PF}/`), 'alias escaped the fake tree: ' + dry.stdout);
+        assert.ok(dry.stdout.endsWith(`args: [-batch] [${expr}]\n`), dry.stdout);
+        // The fake matlab.exe prints each argument it gets.
+        const r = winrun(inv.args, opts);
+        assert.strictEqual(r.status, 0, r.stderr);
+        assert.ok(r.stdout.endsWith(`arg:[-batch]\narg:[${expr}]\n`), r.stdout);
+      });
+    }
+  });
+
 test('--list with nothing installed reports every alias as not found', { skip: noBash }, () => {
   const none = path.join(tmp, 'nothing installed');
   fs.mkdirSync(none, { recursive: true });

@@ -6,6 +6,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
+const cp = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -117,7 +118,7 @@ test('run passes cwd and args through and decodes UTF-8 output', { skip: notOnWi
   await waitFor(() => finished(state));
   const out = text(state);
   assert.ok(out.includes(`cwd=${dir}\n`), out);
-  assert.ok(out.includes('<matlab>\n<-batch>\n'), out);
+  assert.ok(out.includes('<matlab>\n<-->\n<-batch>\n'), out);
   assert.ok(out.includes("<rehash; run('demo.m');>"), out);
   assert.ok(out.includes('Grüße\n'), 'multi-byte output split across writes: ' + out);
   assert.ok(!out.includes('�'));
@@ -469,6 +470,163 @@ test('wolframscript gets ./NAME for names with quotes, a newline or a leading -'
       });
     }
   });
+
+// A run's stdin was an open pipe that nothing wrote to or closed, so a
+// script that read input (MATLAB's input or keyboard, Wolfram's Input[])
+// waited for ever, with the program still loaded. Now the child starts
+// with stdin closed and such a read gets end of input at once. This fake
+// winrun reads stdin with a 4 s timeout: read returns 1 at end of input
+// and more than 128 when the timeout ends a read that was still waiting.
+const readsInput = path.join(tmp, 'bin', 'reads-input');
+fs.writeFileSync(readsInput, `#!/usr/bin/env bash
+if [ "$1" = --list ]; then read -t 4 x; echo "list-read-rc=$?"; exit 0; fi
+read -t 4 x
+echo "read-rc=$?"
+`, { mode: 0o755 });
+
+// Records each cp.spawn call extension.js makes, and still makes it.
+function recordSpawns(t) {
+  const calls = [];
+  const real = cp.spawn;
+  cp.spawn = function (file, args, opts) {
+    calls.push({ file, args, opts });
+    return real.apply(this, arguments);
+  };
+  t.after(() => { cp.spawn = real; });
+  return calls;
+}
+
+// The same spawn starts winrun directly and, when it has lost its execute
+// bit, through bash.
+const noExecReadsInput = path.join(tmp, 'bin', 'reads-input-noexec');
+fs.copyFileSync(readsInput, noExecReadsInput);
+fs.chmodSync(noExecReadsInput, 0o644);
+const stdinCases = [
+  ['winrun started directly', readsInput, readsInput],
+  ['winrun without the execute bit, started through bash', noExecReadsInput, 'bash'],
+];
+
+test('a run is spawned with stdin ignored', { skip: notOnWindows }, async (t) => {
+  let i = 0;
+  for (const [label, winrun, file] of stdinCases) {
+    await t.test(label, async (st) => {
+      const spawns = recordSpawns(st);
+      const { dir, m } = project(`stdin-opts-${i++}`);
+      const { state } = setup(st, { file: m, config: { path: winrun } });
+      await state.commands['winrun.runActiveFile']();
+      assert.strictEqual(spawns.length, 1, JSON.stringify(spawns));
+      assert.strictEqual(spawns[0].file, file);
+      assert.deepStrictEqual(spawns[0].opts, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] });
+      await waitFor(() => finished(state), 8000);
+    });
+  }
+});
+
+test('a script that reads input gets end of input at once', { skip: notOnWindows },
+  async (t) => {
+    let i = 0;
+    for (const [label, winrun] of stdinCases) {
+      await t.test(label, async (st) => {
+        const { m } = project(`stdin-read-${i++}`);
+        const { state } = setup(st, { file: m, config: { path: winrun } });
+        const t0 = Date.now();
+        await state.commands['winrun.runActiveFile']();
+        await waitFor(() => finished(state), 8000);
+        const ms = Date.now() - t0;
+        assert.ok(text(state).includes('read-rc=1\n'), `after ${ms} ms: ${text(state)}`);
+        assert.ok(ms < 3000, `the run took ${ms} ms`);
+        assert.deepStrictEqual(state.errors, []);
+      });
+    }
+  });
+
+// execFile takes no stdio option, so the extension closes the pipe itself.
+test('Show Diagnostics starts winrun --list with stdin closed', { skip: notOnWindows },
+  async (t) => {
+    const { m } = project('stdin-list');
+    const { state } = setup(t, { file: m, config: { path: readsInput } });
+    const t0 = Date.now();
+    await state.commands['winrun.diagnostics']();
+    const ms = Date.now() - t0;
+    assert.ok(text(state).includes('list-read-rc=1\n'), text(state));
+    assert.ok(ms < 3000, `winrun --list took ${ms} ms`);
+  });
+
+// VS Code turns [label](target) in a notification into a link, and a
+// command: link runs that command when it is clicked. So [ and ] in a file
+// name are shown full-width in every message that names a file. The output
+// channel makes no links and shows the real name.
+const LINK = '[Rename it](command:workbench.action.terminal.sendSequence?%7B...%7D)';
+test('a file name in a message cannot form a link', { skip: notOnWindows }, async (t) => {
+  const noLink = (msg) => {
+    assert.ok(!msg.includes(']('), msg);
+    assert.ok(msg.includes('\uFF3BRename it\uFF3D(command:'), msg);
+  };
+  let i = 0;
+  const fileIn = (ext) => {
+    const dir = path.join(tmp, 'link-names', String(i++));
+    fs.mkdirSync(dir, { recursive: true });
+    const f = path.join(dir, LINK + ext);
+    fs.writeFileSync(f, '');
+    return { dir, f };
+  };
+
+  await t.test('a .m file MATLAB cannot take', async (st) => {
+    const { f } = fileIn('.m');
+    const { state } = setup(st, { file: f });
+    await state.commands['winrun.runActiveFile']();
+    assert.strictEqual(state.errors.length, 1, JSON.stringify(state.errors));
+    noLink(state.errors[0]);
+    assert.strictEqual(text(state), '', 'nothing was started');
+  });
+
+  await t.test('a file of a type winrun does not know', async (st) => {
+    const { f } = fileIn('.txt');
+    const { state } = setup(st, { file: f });
+    await state.commands['winrun.runActiveFile']();
+    assert.strictEqual(state.errors.length, 1, JSON.stringify(state.errors));
+    noLink(state.errors[0]);
+  });
+
+  await t.test('a file that was not saved', async (st) => {
+    const { f } = fileIn('.wl');
+    const { state } = setup(st, { file: f });
+    Object.assign(state.activeTextEditor.document,
+      { isDirty: true, save: () => Promise.resolve(false) });
+    await state.commands['winrun.runActiveFile']();
+    assert.strictEqual(state.errors.length, 1, JSON.stringify(state.errors));
+    noLink(state.errors[0]);
+  });
+
+  await t.test('a file that is still running', async (st) => {
+    const { dir, f } = fileIn('.wl');
+    fs.writeFileSync(path.join(dir, '.sleep'), '1');
+    const { state } = setup(st, { file: f });
+    await state.commands['winrun.runActiveFile']();
+    await state.commands['winrun.runActiveFile']();      // dismissed
+    assert.strictEqual(state.warnings.length, 1, JSON.stringify(state.warnings));
+    noLink(state.warnings[0]);
+    await waitFor(() => finished(state));
+    assert.ok(text(state).includes(`<./${LINK}.wl>\n`), text(state));
+    assert.deepStrictEqual(state.errors, []);
+  });
+
+  // The message of a launch failure names the winrun script.
+  await t.test('a launch failure', async (st) => {
+    const dir = path.join(tmp, 'link-winrun', LINK);
+    fs.mkdirSync(dir, { recursive: true });
+    const winrun = path.join(dir, 'winrun');
+    fs.copyFileSync(fakeWinrun, winrun);
+    fs.chmodSync(winrun, 0o755);
+    const gone = path.join(tmp, 'link-deleted-dir', 'x.m');   // dir never created
+    const { state } = setup(st, { file: gone, config: { path: winrun } });
+    await state.commands['winrun.runActiveFile']();
+    await waitFor(() => state.errors.length > 0);
+    assert.strictEqual(state.errors.length, 1, JSON.stringify(state.errors));
+    noLink(state.errors[0]);
+    assert.ok(text(state).includes(`failed to launch: spawn ${winrun} ENOENT`), text(state));
+  });
+});
 
 // A plain Windows window (no WSL) has no bash for the winrun script. Before
 // 0.1.6 a run there failed with a bare "spawn ...\winrun ENOENT". Elsewhere

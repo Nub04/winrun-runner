@@ -30,16 +30,32 @@ test('pickTool', async (t) => {
 });
 
 test('buildInvocation', async (t) => {
+  // -- goes before -batch, so winrun passes the expression on as it is
+  // (test/winrun-script.test.js runs it through the script).
   await t.test('matlab: cwd is the file dir, arg is basename only', () => {
     const r = ext.buildInvocation('matlab', '/w/project/demo_run.m',
       { matlabPrelude: 'rehash;' });
     assert.strictEqual(r.cwd, '/w/project');
     assert.deepStrictEqual(r.args,
-      ['matlab', '-batch', "rehash; run('demo_run.m');"]);
+      ['matlab', '--', '-batch', "rehash; run('demo_run.m');"]);
   });
   await t.test('matlab: empty prelude leaves no stray space', () => {
     const r = ext.buildInvocation('matlab', '/w/a.m', { matlabPrelude: '  ' });
-    assert.strictEqual(r.args[2], "run('a.m');");
+    assert.strictEqual(r.args[3], "run('a.m');");
+  });
+  // MATLAB needs a ; or , between two statements on one line. Joined with
+  // a space alone, a prelude of `format long` gave
+  // `format long run('fig_2.m');`.
+  await t.test('matlab: a prelude that does not end in ; or , gets a ;', () => {
+    const expr = (prelude) =>
+      ext.buildInvocation('matlab', '/w/fig_2.m', { matlabPrelude: prelude }).args.at(-1);
+    assert.strictEqual(expr('format long'), "format long; run('fig_2.m');");
+    assert.strictEqual(expr('  format long  '), "format long; run('fig_2.m');");
+    assert.strictEqual(expr('rehash;'), "rehash; run('fig_2.m');");
+    assert.strictEqual(expr('x = 1,'), "x = 1, run('fig_2.m');");
+    for (const empty of ['', '   ', undefined]) {
+      assert.strictEqual(expr(empty), "run('fig_2.m');", JSON.stringify(empty));
+    }
   });
   await t.test('spaces and non-ASCII stay in one argv entry, as ./NAME', () => {
     const r = ext.buildInvocation('wolframscript', '/w/my dir/Grüße é.wl', {});
@@ -81,7 +97,7 @@ test('file names that need care', async (t) => {
       assert.strictEqual(ext.nameProblem('matlab', `/w/${name}`), null, name);
       const stem = name.slice(0, -2);
       assert.deepStrictEqual(ext.buildInvocation('matlab', `/w/${name}`, {}).args,
-        ['matlab', '-batch', `run('${stem}.m');`]);
+        ['matlab', '--', '-batch', `run('${stem}.m');`]);
     }
   });
   // winrun translates an existing ./NAME into one whole Windows path, and
@@ -197,6 +213,19 @@ test('pipeOutput keeps UTF-8 intact across chunk boundaries', async () => {
   assert.notStrictEqual(old.text, 'aé\n', 'precondition: old decoding was wrong');
   const now = await run(false);
   assert.strictEqual(now.text, 'aé\n');
+});
+
+// VS Code turns [label](target) in a notification into a link, and a
+// command: link runs that command when it is clicked. noLinks is applied
+// to file names in messages; test/extension.test.js checks each message.
+test('noLinks swaps [ and ] for full-width ones, so no link can form', () => {
+  const name = '[Rename it](command:workbench.action.terminal.sendSequence?%7B...%7D).m';
+  const shown = ext.noLinks(name);
+  assert.strictEqual(shown,
+    '\uFF3BRename it\uFF3D(command:workbench.action.terminal.sendSequence?%7B...%7D).m');
+  assert.ok(!/[[\]]/.test(shown), shown);
+  assert.strictEqual(ext.noLinks('a[1]]['), 'a\uFF3B1\uFF3D\uFF3D\uFF3B');
+  assert.strictEqual(ext.noLinks('fig_2.m'), 'fig_2.m');
 });
 
 test('hostProblem: only a plain Windows extension host is refused', () => {

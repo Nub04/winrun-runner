@@ -74,10 +74,18 @@ function buildInvocation(tool, filePath, opts) {
     // run() takes the file, so it is re-read each time; the prelude is
     // still there because MATLAB's path cache can go stale on a UNC
     // path (Windows cannot watch \\wsl.localhost for changes).
+    // MATLAB needs a ; or , between two statements on one line, so a
+    // prelude that ends in neither gets a ;. Joined with a space alone,
+    // `format long` gave `format long run('NAME.m');`.
     const prelude = (o.matlabPrelude || '').trim();
+    const sep = !prelude ? '' : /[;,]$/.test(prelude) ? ' ' : '; ';
     const stem = base.replace(/\.m$/, '');
-    const expr = `${prelude ? prelude + ' ' : ''}run('${stem}.m');`;
-    return { cwd, args: ['matlab', '-batch', expr] };
+    const expr = `${prelude}${sep}run('${stem}.m');`;
+    // winrun translates an argument that names an existing file, or a new
+    // file in an existing folder, so a file or folder named like (part of)
+    // the expression would turn it into a \\wsl.localhost\... path. After
+    // -- winrun translates nothing, and it drops the -- itself.
+    return { cwd, args: ['matlab', '--', '-batch', expr] };
   }
   if (tool === 'wolframscript') {
     // ./NAME is an existing path in the working folder, so winrun turns it
@@ -87,6 +95,15 @@ function buildInvocation(tool, filePath, opts) {
     return { cwd, args: ['wolframscript', '-file', `./${base}`] };
   }
   throw new Error(`winrun: no runner for tool ${JSON.stringify(tool)}`);
+}
+
+// Text from a file name, made safe to show in a notification. VS Code turns
+// [label](target) in a notification into a link, and a command: link runs
+// that command when it is clicked, so a file named like one would give a
+// working link. [ and ] become the full-width U+FF3B and U+FF3D, which
+// look alike and form no link. The output channel shows the real name.
+function noLinks(text) {
+  return String(text).replace(/\[/g, '\uFF3B').replace(/\]/g, '\uFF3D');
 }
 
 // existsSync is also true for a folder, which cannot be run.
@@ -237,7 +254,7 @@ function activate(context) {
       // false when the save fails or is cancelled; do not run then.
       if (!(await ed.document.save())) {
         vscode.window.showErrorMessage(
-          `winrun: ${path.basename(ed.document.uri.fsPath)} was not saved, ` +
+          `winrun: ${noLinks(path.basename(ed.document.uri.fsPath))} was not saved, ` +
           'so it was not run.');
         return;
       }
@@ -246,13 +263,13 @@ function activate(context) {
     const tool = toolOverride || pickTool(filePath);
     if (!tool) {
       vscode.window.showErrorMessage(
-        `winrun: do not know how to run ${path.basename(filePath)}. ` +
+        `winrun: do not know how to run ${noLinks(path.basename(filePath))}. ` +
         'Use "winrun: Run Active File In..." to choose a tool.');
       return;
     }
     const nameBad = nameProblem(tool, filePath);
     if (nameBad) {
-      vscode.window.showErrorMessage(nameBad);
+      vscode.window.showErrorMessage(noLinks(nameBad));
       return;
     }
     const winrun = resolveWinrun();
@@ -264,7 +281,7 @@ function activate(context) {
     }
     if (running.has(filePath)) {
       const again = await vscode.window.showWarningMessage(
-        `winrun: ${path.basename(filePath)} is still running. ` +
+        `winrun: ${noLinks(path.basename(filePath))} is still running. ` +
         'Start another run alongside it?', 'Run again');
       if (again !== 'Run again') return;
     }
@@ -282,7 +299,11 @@ function activate(context) {
 
     const started = Date.now();
     const cmd = winrunCommand(winrun, args);
-    const child = cp.spawn(cmd.file, cmd.args, { cwd });
+    // stdin is closed (/dev/null): nothing can type into a run, and an open
+    // pipe that is never written would leave a script that reads input
+    // (MATLAB's input or keyboard) waiting for ever, with MATLAB loaded.
+    // Closed, such a read gets end of input at once.
+    const child = cp.spawn(cmd.file, cmd.args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
     runStarted(filePath);
     let launchFailed = false;
     pipeOutput(child, (s) => out.append(s));
@@ -291,7 +312,8 @@ function activate(context) {
       if (!launchFailed) runEnded(filePath);
       launchFailed = true;
       out.appendLine(`winrun: failed to launch: ${e.message}`);
-      vscode.window.showErrorMessage(`winrun: ${e.message}`);
+      // The message names the winrun script, so it is a path too.
+      vscode.window.showErrorMessage(`winrun: ${noLinks(e.message)}`);
     });
     child.on('close', (code, signal) => {
       if (launchFailed) return;
@@ -337,7 +359,7 @@ function activate(context) {
       // extension in this host until it returns.
       return new Promise((resolve) => {
         const cmd = winrunCommand(winrun, ['--list']);
-        cp.execFile(cmd.file, cmd.args, { encoding: 'utf8', timeout: 30000 },
+        const child = cp.execFile(cmd.file, cmd.args, { encoding: 'utf8', timeout: 30000 },
           (err, stdout, stderr) => {
             out.appendLine('--- winrun --list ---');
             out.append(stdout || '');
@@ -349,6 +371,9 @@ function activate(context) {
               'this filesystem -- i.e. a Linux MATLAB inside WSL.');
             resolve();
           });
+        // execFile has no stdio option (it passes only its own options on
+        // to spawn), so stdin is closed here, as it is for a run.
+        if (child.stdin) child.stdin.end();
       });
     }));
 }
@@ -358,6 +383,6 @@ function deactivate() {}
 module.exports = {
   activate, deactivate,
   // exported for the tests in test/
-  pickTool, buildInvocation, nameProblem, findWinrun, winrunCommand, pipeOutput,
+  pickTool, buildInvocation, nameProblem, noLinks, findWinrun, winrunCommand, pipeOutput,
   hostProblem, describeExit,
 };
