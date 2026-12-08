@@ -476,10 +476,13 @@ test('wolframscript gets ./NAME for names with quotes, a newline or a leading -'
 // waited for ever, with the program still loaded. Now the child starts
 // with stdin closed and such a read gets end of input at once. This fake
 // winrun reads stdin with a 4 s timeout: read returns 1 at end of input
-// and more than 128 when the timeout ends a read that was still waiting.
+// and more than 128 when the timeout ends a read that was still waiting,
+// but bash 3.2 (macOS) returns 1 for a timeout too. So a run also reports
+// whether its stdin is a character device: /dev/null is, a pipe is not.
 const readsInput = path.join(tmp, 'bin', 'reads-input');
 fs.writeFileSync(readsInput, `#!/usr/bin/env bash
 if [ "$1" = --list ]; then read -t 4 x; echo "list-read-rc=$?"; exit 0; fi
+if [ -c /dev/stdin ]; then echo "stdin-chardev=yes"; else echo "stdin-chardev=no"; fi
 read -t 4 x
 echo "read-rc=$?"
 `, { mode: 0o755 });
@@ -533,6 +536,7 @@ test('a script that reads input gets end of input at once', { skip: notOnWindows
         await state.commands['winrun.runActiveFile']();
         await waitFor(() => finished(state), 8000);
         const ms = Date.now() - t0;
+        assert.ok(text(state).includes('stdin-chardev=yes\n'), `after ${ms} ms: ${text(state)}`);
         assert.ok(text(state).includes('read-rc=1\n'), `after ${ms} ms: ${text(state)}`);
         assert.ok(ms < 3000, `the run took ${ms} ms`);
         assert.deepStrictEqual(state.errors, []);
