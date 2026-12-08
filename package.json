@@ -86,7 +86,7 @@
           "type": "string",
           "default": "rehash;",
           "scope": "machine",
-          "markdownDescription": "Statements run before the file. Defaults to `rehash;` because Windows cannot register change notifications on a `\\\\wsl.localhost` path, so MATLAB may otherwise serve a cached copy of a file you just edited. Set it in user settings, or in a WSL window in the remote settings. Workspace settings cannot set it, so a folder you open cannot add statements to every run."
+          "markdownDescription": "Statements run before the file. Defaults to `rehash;` because Windows cannot register change notifications on a `\\\\wsl.localhost` path, so MATLAB may otherwise serve a cached copy of a file you just edited. Set it in user settings, or in a WSL window in the remote settings. Workspace settings cannot set it, so a folder you open cannot add statements to every run. It goes on the same line as `run('<file>.m')`, so it must not hold a `%` comment or a `...` continuation: either turns the `run` into comment text, and MATLAB exits 0 without running the file."
         }
       }
     }

@@ -32,8 +32,8 @@ wolframscript runs `wolframscript -file ./<file>.wl` in the file's folder, and
 `winrun` turns `./<file>.wl` into one `\\wsl.localhost\...` path. If you
 start a run while the same file is still running, the extension asks before
 starting a second copy. Scripts cannot read keyboard input: a run starts with
-its standard input closed, so a script that asks for input gets end of input
-instead of waiting.
+its standard input empty (`/dev/null`), so a script that asks for input gets
+end of input at once instead of waiting.
 
 A `.m` file is run only when its name is a letter followed by letters, digits
 and underscores, such as `fig_2.m`. For any other name the status bar shows
@@ -70,7 +70,10 @@ from the remote settings, not from your local user settings.
   checked from one folder and started from the file's folder.
 - `winrun.matlabPrelude`: statements run before the file, `rehash;` by
   default. Windows cannot watch a `\\wsl.localhost` folder for changes, so
-  without it MATLAB may run a cached copy of a file you just edited.
+  without it MATLAB may run a cached copy of a file you just edited. The
+  prelude goes on the same line as `run('<file>.m')`, so it must not hold a
+  `%` comment or a `...` continuation: either turns the `run` into comment
+  text, and MATLAB exits 0 without running the file.
 
 ## The winrun script
 
