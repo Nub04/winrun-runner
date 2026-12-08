@@ -31,7 +31,9 @@ MATLAB runs `matlab -batch "rehash; run('<file>.m');"` in the file's folder.
 wolframscript runs `wolframscript -file ./<file>.wl` in the file's folder, and
 `winrun` turns `./<file>.wl` into one `\\wsl.localhost\...` path. If you
 start a run while the same file is still running, the extension asks before
-starting a second copy.
+starting a second copy. Scripts cannot read keyboard input: a run starts with
+its standard input closed, so a script that asks for input gets end of input
+instead of waiting.
 
 A `.m` file is run only when its name is a letter followed by letters, digits
 and underscores, such as `fig_2.m`. For any other name the status bar shows
