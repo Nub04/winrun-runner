@@ -104,7 +104,7 @@ here; see the git log for what and why.
 
 ```
 npm test          # node --test, no dependencies
-npm run package   # npx @vscode/vsce package --no-dependencies
+npm run package   # vsce package --no-dependencies (run npm ci first)
 npm run soak      # memory over a simulated day (Linux or WSL; see Performance)
 ```
 
@@ -115,7 +115,9 @@ mock `vscode` module with a fake `winrun`.
 CI runs `npm test` on Linux, macOS and Windows. Tests that check path
 translation need `wslpath`, so they run only under WSL. On Windows the tests
 that need bash are skipped, since the extension does not start `winrun` there;
-the message a plain Windows window shows is tested there as it is.
+the message a plain Windows window shows is tested there as it is. After the
+tests pass, CI packages the .vsix on Linux with vsce 4.1.1 and keeps it as a
+run artifact for 14 days.
 
 ## Performance
 
@@ -123,7 +125,7 @@ Bitwise operators do not apply to a bash script; the only lever is how many proc
 
 Memory over a day: `npm run soak` drives `extension.js` through the tests' `vscode` stand-in and a stand-in `winrun` that starts no Windows program, for 200 rounds and then 50 with idle gaps: runs that succeed, fail, are cancelled or are killed, 3 MB of output a round, editor and setting changes, and a deactivate and activate every round. Under WSL2 with Node 26.3.1, median of 5 runs, nothing grew: no child process, timer, terminal or task was left after a round, only the current activation's registrations remained, no earlier activation was reachable and no output was kept. The heap rose 370 B a round over rounds 100 to 200, which is V8 compiling code (flat with `node --jitless`). Over its heap before loading, the soak process held 59 KB after activation, 196 KB after the first run and 193 KB after deactivate, nearly all of it compiled code (some of it the soak's own) and source text.
 
-In real VS Code (1.149.0 in Windows Sandbox, about 15 minutes of use per pass), 0.1.6 added 0.11 MB to the extension host's heap on the first start and 0.20 MB on warm starts, compared with the same steps and no extension installed. Against 0.1.5 it added 0.02 MB on the first start and nothing on warm starts. Activation starts no child process. The heap was read after a forced garbage collection; these figures do not include MATLAB or Wolfram, and they vary by machine.
+In VS Code 1.149.0 in Windows Sandbox, in a plain Windows window (where 0.1.6 shows "winrun: needs WSL" and runs nothing), with one `.m` file open and the heap read 60 s after start after a forced garbage collection, 0.1.6 added 0.11 MB to the extension host's heap on the first start and 0.20 MB on later starts, compared with the same steps and no extension installed. Against 0.1.5 the difference was within 0.02 MB. Activation starts no child process. A WSL window, where the extension normally runs, was not measured, and neither were MATLAB and Wolfram. These figures vary by machine.
 
 ## Licence
 
