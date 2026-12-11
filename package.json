@@ -1,0 +1,94 @@
+{
+  "name": "winrun-runner",
+  "displayName": "winrun: run MATLAB / Wolfram files from WSL",
+  "description": "Runs the active .m or .wl file in the Windows MATLAB or Wolfram install from a WSL-remote window, translating paths. Does not replace the MathWorks language server; see README.",
+  "version": "0.1.6",
+  "publisher": "Nub04",
+  "author": "Nub04",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/Nub04/winrun-runner#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Nub04/winrun-runner.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Nub04/winrun-runner/issues"
+  },
+  "engines": { "vscode": "^1.75.0" },
+  "categories": ["Other"],
+  "extensionKind": ["workspace"],
+  "activationEvents": [
+    "onLanguage:matlab",
+    "onLanguage:wolfram"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Running a file runs its code in Windows MATLAB or Wolfram, so winrun stays off until you trust the folder."
+    }
+  },
+  "main": "./extension.js",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "soak": "node --expose-gc scripts/soak.js",
+    "package": "vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "4.1.1"
+  },
+  "overrides": {
+    "minimatch": "^11.0.10"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "winrun.runActiveFile",
+        "title": "winrun: Run Active File in Windows MATLAB / Wolfram",
+        "category": "winrun"
+      },
+      {
+        "command": "winrun.runActiveFileIn",
+        "title": "winrun: Run Active File In... (pick tool)",
+        "category": "winrun"
+      },
+      {
+        "command": "winrun.diagnostics",
+        "title": "winrun: Show Diagnostics (what resolves on this machine)",
+        "category": "winrun"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "winrun.runActiveFile",
+        "key": "ctrl+alt+r",
+        "when": "editorTextFocus && resourceExtname =~ /\\.(m|wl)$/"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "winrun.runActiveFile",
+          "when": "resourceExtname =~ /\\.(m|wl)$/",
+          "group": "navigation@10"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "winrun",
+      "properties": {
+        "winrun.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Absolute path to a `winrun` script to run instead of the copy bundled with this extension. Empty means the bundled copy. A relative path is not used. Set it in user settings, or in a WSL window in the remote settings. Workspace settings cannot set it, so a folder you open cannot choose the program that runs."
+        },
+        "winrun.matlabPrelude": {
+          "type": "string",
+          "default": "rehash;",
+          "scope": "machine",
+          "markdownDescription": "Statements run before the file. Defaults to `rehash;` because Windows cannot register change notifications on a `\\\\wsl.localhost` path, so MATLAB may otherwise serve a cached copy of a file you just edited. Set it in user settings, or in a WSL window in the remote settings. Workspace settings cannot set it, so a folder you open cannot add statements to every run. It goes on the same line as `run('<file>.m')`, so it must not hold a `%` comment or a `...` continuation: either turns the `run` into comment text, and MATLAB exits 0 without running the file."
+        }
+      }
+    }
+  }
+}

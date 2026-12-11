@@ -1,0 +1,3 @@
+winrun text eol=lf
+*.js text eol=lf
+test/helpers/soak-winrun text eol=lf

@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Stand-in for winrun, used by scripts/soak.js. It never starts a Windows
+# program. What it does depends on the name of the file it is asked to run
+# (the NAME in run('NAME.m') or ./NAME.wl):
+#   ok*    prints a few lines and exits 0
+#   fail*  prints a line to stderr and exits 3
+#   big*   prints 3 MB (48 lines of 64 KB) and exits 0
+#   slow*  prints one line, then sleeps until it is killed. It execs sleep,
+#          so a kill ends the only process and nothing else holds the pipes.
+# --list prints two lines, as `winrun --list` does.
+if [ "$1" = --list ]; then
+  printf '  matlab         STAND-IN\n  wolframscript  STAND-IN\n'
+  exit 0
+fi
+last=${!#}
+case $last in
+  *"run('"*) name=${last#*"run('"}; name=${name%%"'"*} ;;
+  *) name=${last##*/} ;;
+esac
+case $name in
+  ok*)
+    printf 'cwd=%s\n' "$PWD"
+    printf '<%s>\n' "$@"
+    printf 'Gr\xc3\xbc\xc3\x9fe\n'
+    exit 0 ;;
+  fail*)
+    printf 'stand-in: %s failed\n' "$name" >&2
+    exit 3 ;;
+  big*)
+    line=x
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do line=$line$line; done
+    for ((i = 0; i < 48; i++)); do printf '%s\n' "${line:1}"; done
+    exit 0 ;;
+  slow*)
+    printf 'slow: started\n'
+    exec sleep 60 ;;
+  *)
+    printf 'stand-in: no behaviour for %s\n' "$name" >&2
+    exit 2 ;;
+esac

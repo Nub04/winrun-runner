@@ -1,0 +1,9 @@
+test/**
+scripts/**
+.gitattributes
+.gitignore
+*.vsix
+node_modules/**
+package-lock.json
+.github/**
+SECURITY.md

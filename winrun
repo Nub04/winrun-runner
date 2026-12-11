@@ -1,0 +1,275 @@
+#!/usr/bin/env bash
+# winrun -- call a Windows program from WSL with the path arguments
+# translated, so `winrun matlab -batch "run('x.m')"` works from a Linux
+# working directory.
+#
+# WHY THIS EXISTS
+# ---------------
+# WSL can execute Windows .exe files directly, but the two sides do not
+# share a filesystem namespace, and that breaks in both directions:
+#
+#   * a Linux path handed to a Windows program is read against the
+#     current DRIVE. `/tmp/x` becomes `C:\tmp\x`, silently, with no
+#     error -- it just writes somewhere nobody is looking. This is
+#     exactly why the MATLAB VS Code extension reports "MATLAB
+#     Disconnected": the extension waits for a handshake file in
+#     Linux /tmp, and the Windows MATLAB it launched wrote it to
+#     C:\tmp instead.
+#   * a Windows program launched from a Linux cwd starts in an
+#     arbitrary directory, because it cannot chdir there.
+#
+# So this wrapper translates path-looking arguments with `wslpath -w`,
+# and starts the program in the Windows form of the current directory.
+#
+# WHAT IT DOES NOT FIX
+# --------------------
+# Nothing here makes a Windows program share Linux /tmp, so it does not
+# repair the MATLAB extension's live connection -- that needs a Linux
+# MATLAB inside WSL.
+#
+# USAGE
+#   winrun [-C DIR] PROGRAM [ARGS...]
+#   winrun --list
+#   winrun --dry-run matlab -batch "run('demo.m')"
+#
+#   -C DIR      run with DIR as the working directory (default: $PWD);
+#               relative ARGS are still read from the calling folder
+#   --dry-run   print the translated command instead of running it
+#   --list      show the Windows programs this script can find
+#   --          stop translating; everything after is passed verbatim
+#
+# PROGRAM may be an alias below, a path to an .exe, or a bare name
+# already on PATH.
+set -uo pipefail
+
+# ---------------------------------------------------------------- aliases
+# Globbed, newest-version-last, so a version bump needs no edit here.
+# Pick the highest-versioned candidate that actually exists.
+#
+# The obvious `ls -d "$@" | sort -V | tail -1` is WRONG under the
+# `pipefail` set at the top of this script: a candidate list where some
+# globs match and others do not makes `ls` exit non-zero, pipefail
+# propagates that as the pipeline's status, and a perfectly good match
+# is thrown away. That is not hypothetical -- it is why the
+# `mathematica` alias reported "not found" while WolframNB.exe sat
+# right there on disk. Filtering first means no command ever sees a
+# path that does not exist.
+_find_newest() {
+    local c found=()
+    for c in "$@"; do
+        [ -e "$c" ] && found+=("$c")            # unmatched glob stays literal
+    done
+    case ${#found[@]} in
+      0) return 1 ;;
+      1) REPLY="${found[0]}" ;;
+      *) REPLY=$(printf '%s\n' "${found[@]}" | sort -V | tail -1) ;;
+    esac
+}
+
+# Windows "Program Files" as seen from WSL. Overridable so the test suite
+# can point the aliases at a tree of fake executables instead of a real
+# MATLAB or Wolfram install.
+PF="${WINRUN_PROGRAM_FILES:-/mnt/c/Program Files}"
+
+# Sets REPLY to the executable for alias $1; returns 1 if none is found.
+# Results come back in REPLY rather than on stdout so callers need no
+# $(...) subshell, which is a fork per call.
+resolve_alias() {
+    REPLY=""
+    case "$1" in
+      matlab)
+        _find_newest "$PF/MATLAB/"*"/bin/matlab.exe" ;;
+      wolframscript|wolfram|math)
+        _find_newest \
+          "$PF/Wolfram Research/Wolfram/"*"/wolframscript.exe" \
+          "$PF/Wolfram Research/WolframScript/wolframscript.exe" ;;
+      mathematica|notebook)
+        # 14.x renamed the notebook front end; Mathematica.exe is gone.
+        _find_newest \
+          "$PF/Wolfram Research/Wolfram/"*"/WolframNB.exe" \
+          "$PF/Wolfram Research/Mathematica/"*"/Mathematica.exe" ;;
+      wolframkernel)
+        _find_newest \
+          "$PF/Wolfram Research/Wolfram/"*"/WolframKernel.exe" ;;
+      *) return 1 ;;
+    esac
+}
+
+KNOWN_ALIASES="matlab wolframscript mathematica wolframkernel"
+
+# ------------------------------------------------------------- arg parsing
+CWD="$PWD"
+DRY=0
+if [ $# -eq 0 ]; then
+    sed -n '/^set -uo/q;2,$p' "$0" | sed 's/^# \{0,1\}//'
+    exit 2
+fi
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+      --list)
+        for a in $KNOWN_ALIASES; do
+            if resolve_alias "$a"; then
+                printf '  %-14s %s\n' "$a" "$REPLY"
+            else
+                printf '  %-14s (not found)\n' "$a"
+            fi
+        done
+        exit 0 ;;
+      --dry-run) DRY=1; shift ;;
+      -C)
+        if [ $# -lt 2 ]; then echo "winrun: -C needs a directory" >&2; exit 2; fi
+        CWD="$2"; shift 2 ;;
+      -h|--help) sed -n '/^set -uo/q;2,$p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+      *) break ;;
+    esac
+done
+
+if [ $# -eq 0 ]; then
+    echo "winrun: no PROGRAM given. Try 'winrun --help'." >&2
+    exit 2
+fi
+PROG="$1"; shift
+
+# A PROGRAM with a slash is a path, looked up from the caller's folder
+# and pinned there, because the program is started after the cd below.
+# A bare name is looked up on PATH only, as exec itself would; a file of
+# the same name in the current folder must not shadow it. `type -P`
+# finds files only (exec cannot run a builtin) and needs no subshell.
+if resolve_alias "$PROG"; then
+    EXE="$REPLY"
+elif case "$PROG" in */*) [ -e "$PROG" ] ;; *) false ;; esac; then
+    case "$PROG" in
+      /*) EXE="$PROG" ;;
+      *) EXE="$PWD/$PROG" ;;
+    esac
+elif case "$PROG" in */*) false ;; *) type -P -- "$PROG" >/dev/null 2>&1 ;; esac; then
+    EXE="$PROG"
+else
+    echo "winrun: cannot find '$PROG'." >&2
+    echo "winrun: known aliases:$(for a in $KNOWN_ALIASES; do printf ' %s' "$a"; done)" >&2
+    echo "winrun: run 'winrun --list' to see what resolves on this machine." >&2
+    exit 127
+fi
+
+# -------------------------------------------------------- path translation
+# Translate an argument only when it really denotes a path. These cases
+# are accepted, and nothing else:
+#
+#   * the argument exists on disk;
+#   * a relative argument names a file that does not exist yet, but
+#     whose PARENT directory does -- an output path;
+#   * an absolute argument (one leading /) that does not exist, is not a
+#     switch (below), and looks like a path: its name holds a ".", it
+#     ends with "/", or it has more than one segment. /newfile.txt,
+#     /newdir/ and /a/b are translated, even when the parent folder is
+#     missing.
+#
+# An absolute argument is taken for a Windows switch and left alone when
+# it is a single bare name, with no "." and no trailing "/" (/c, /S, /?,
+# /batch, /nosplash, /r), or when its first segment, from the leading /
+# up to the next /, holds a ":" or "=" (/out:hello.exe, /p:Version=1.2.3,
+# /D_X=1.0, /p:OutDir=bin/x). So is anything starting with //, which is
+# a UNC path already. A real file or folder of that name still counts,
+# by the first rule.
+#
+# Everything else is passed through byte for byte. A blanket "contains a
+# slash" rule would mangle `-batch`, a regexp, or a MATLAB expression
+# like run('a/b.m'), so a relative argument is judged by what exists,
+# and only an argument that starts with / is judged by its shape.
+#
+# With -C DIR, a relative argument is still read from the caller's
+# folder, as it always was: -C only sets the working directory the
+# program starts in. PROGRAM is also looked up from the caller's folder.
+# translate() leaves its result in REPLY, again to avoid a subshell per
+# argument.
+ORIG="$PWD"
+# A relative DIR is anchored with ./ so that cd neither searches CDPATH
+# nor reads "-" as $OLDPWD; both send it elsewhere and print to stdout.
+# An empty DIR names no folder at all. It is refused here, because the
+# ./ anchor would turn it into "./" and quietly keep the caller's folder.
+case "$CWD" in /*) CDTO="$CWD" ;; *) CDTO="./$CWD" ;; esac
+if [ -z "$CWD" ] || ! cd -- "$CDTO" 2>/dev/null; then
+    echo "winrun: cannot enter working directory '$CWD'" >&2
+    exit 1
+fi
+
+# _translate_at PREFIX ARG: translate ARG as seen through PREFIX ("" for
+# the current folder, or "$ORIG/"). Returns 1, leaving REPLY alone, if
+# ARG is not a path there.
+_translate_at() {
+    local p="$1$2"
+    if [ -e "$p" ]; then
+        REPLY=$(wslpath -w "$p" 2>/dev/null) || REPLY="$2"
+        return 0
+    fi
+    case "$2" in                               # shape of the argument, not of $p
+      //*) return 1 ;;                         # UNC: already a Windows path
+      /*)                                      # a switch with a value: /out:a.exe
+        local seg="${2#/}"; seg="${seg%%/*}"
+        case "$seg" in *[:=]*) return 1 ;; esac ;;
+    esac
+    case "$2" in
+      /*/*|/*.*)                               # absolute and path-shaped
+        local d; d=$(dirname -- "$p")
+        local wd; wd=$(wslpath -w "$d" 2>/dev/null) || return 1
+        REPLY="${wd%\\}\\$(basename -- "$2")"
+        return 0 ;;
+      /*) return 1 ;;                          # a Windows switch: /c, /S, /?
+      */*)
+        local d; d=$(dirname -- "$p")
+        if [ -d "$d" ]; then
+            local wd; wd=$(wslpath -w "$d" 2>/dev/null) || return 1
+            REPLY="${wd%\\}\\$(basename -- "$2")"
+            return 0
+        fi ;;
+    esac
+    return 1
+}
+
+translate() {
+    REPLY="$1"
+    case "$1" in
+      ''|-*) ;;                                # never touch a flag or an empty arg
+      /*) _translate_at "" "$1" ;;
+      *)
+        if [ "$PWD" = "$ORIG" ]; then
+            _translate_at "" "$1"
+        else
+            _translate_at "${ORIG%/}/" "$1" || true
+        fi ;;
+    esac
+    return 0
+}
+
+ARGS=()
+PASSTHROUGH=0
+for a in "$@"; do
+    if [ "$PASSTHROUGH" -eq 1 ]; then ARGS+=("$a"); continue; fi
+    if [ "$a" = "--" ]; then PASSTHROUGH=1; continue; fi
+    translate "$a"
+    ARGS+=("$REPLY")
+done
+
+# ------------------------------------------------------------------- run
+# A Windows program cannot chdir into a Linux path, so hand it the
+# \\wsl.localhost UNC form. That works, with one caveat worth knowing:
+# Windows cannot register change notifications on a UNC directory, so
+# programs that cache file contents by mtime may serve a stale copy of a
+# file you just edited. MATLAB warns about exactly this. Tasks that
+# re-read a script each run are unaffected.
+if ! WINCWD=$(wslpath -w . 2>/dev/null); then
+    echo "winrun: cannot translate working directory '$CWD'" >&2
+    exit 1
+fi
+
+if [ "$DRY" -eq 1 ]; then
+    printf 'cwd: %s\nexe: %s\n' "$WINCWD" "$EXE"
+    # printf repeats its format at least once, so guard the empty case.
+    printf 'args:'
+    if [ ${#ARGS[@]} -gt 0 ]; then printf ' [%s]' "${ARGS[@]}"; fi
+    printf '\n'
+    exit 0
+fi
+
+exec "$EXE" ${ARGS[@]+"${ARGS[@]}"}

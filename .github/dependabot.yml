@@ -1,0 +1,16 @@
+# Monthly pull requests that move the pinned action commits in .github/workflows,
+# and vsce and its dependencies in package-lock.json, to newer releases.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    groups:
+      build-tools:
+        patterns: ["*"]
